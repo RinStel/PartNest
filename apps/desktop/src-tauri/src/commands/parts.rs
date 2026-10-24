@@ -486,13 +486,7 @@ pub fn update_part_service(
         .optional()?
         .ok_or_else(|| CommandError::NotFound("器件不存在".into()))?;
     let name = validate_name(&input.name, "器件")?;
-    // Existing stock is changed only through adjust_stock. A zero-stock item
-    // may be stocked during editing because it has no live location yet.
-    let target_quantity = if quantity == 0 {
-        input.quantity
-    } else {
-        quantity
-    };
+    let target_quantity = input.quantity;
     let (box_id, slot) = validate_input(db, &input, target_quantity)?;
     let lcsc_code = normalize_input_lcsc_code(&input.lcsc_code)?;
     let now = utc_now();
@@ -508,6 +502,12 @@ pub fn update_part_service(
         transaction.execute(
             "INSERT INTO inventory_movements (id, part_id, movement_type, quantity, reason, before_quantity, after_quantity, movement_sequence) VALUES (?1, ?2, 'in', ?3, ?4, ?5, ?6, ?7)",
             params![new_id(), id, target_quantity, "restock during edit", 0_i64, target_quantity, sequence],
+        )?;
+    } else if target_quantity != quantity {
+        let sequence = next_movement_sequence(&transaction)?;
+        transaction.execute(
+            "INSERT INTO inventory_movements (id, part_id, movement_type, quantity, reason, before_quantity, after_quantity, movement_sequence) VALUES (?1, ?2, 'adjust', ?3, ?4, ?5, ?6, ?7)",
+            params![new_id(), id, target_quantity - quantity, "编辑资料修改数量", quantity, target_quantity, sequence],
         )?;
     }
     transaction.commit()?;

@@ -2,8 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
 import { Box, DesktopApi, desktopApi, errorMessage, LcscPartInfo, normalizePart, Part, PartInput } from "../../app/tauri";
 import { DataTable, type DataColumn } from "../../components/ui/DataTable";
-import { Dialog } from "../../components/ui/Overlay";
-import { FormField } from "../../components/ui/FormField";
 import { usePageActions } from "../../app/AppShell";
 import { PartDrawer } from "./PartDrawer";
 
@@ -19,10 +17,7 @@ export function InventoryPage({ api = desktopApi }: { api?: InventoryApi }): JSX
   const [editing, setEditing] = useState<Part | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const drawerCloseRef = useRef<(() => Promise<boolean>) | null>(null);
-  const [adjusting, setAdjusting] = useState<Part | null>(null);
-  const [adjustmentMode, setAdjustmentMode] = useState<"increase" | "decrease">("increase");
-  const [adjustmentQuantity, setAdjustmentQuantity] = useState("1");
-  const [adjustmentReason, setAdjustmentReason] = useState("采购入库");
+  const [adjustment, setAdjustment] = useState<Record<string, string>>({});
   const [morePartId, setMorePartId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [loadFailed, setLoadFailed] = useState(false);
@@ -50,8 +45,8 @@ export function InventoryPage({ api = desktopApi }: { api?: InventoryApi }): JSX
   async function save() {
     setError("");
     try {
-      if (!editing && !/^\d+$/.test(quantityText)) { setError("数量必须是非负整数"); return; }
-      const input = { ...form, quantity: editing ? editing.quantity : Number(quantityText) };
+      if (!/^\d+$/.test(quantityText) || !Number.isSafeInteger(Number(quantityText))) { setError("数量必须是非负整数"); return; }
+      const input = { ...form, quantity: Number(quantityText) };
       const saved = normalizePart(editing ? await api.updatePart(editing.id, editing.version, input) : await api.createPart(input));
       setParts((current) => editing ? current.map((part) => part.id === saved.id ? saved : part) : [...current, saved]);
       if (api.listBoxes) {
@@ -60,15 +55,19 @@ export function InventoryPage({ api = desktopApi }: { api?: InventoryApi }): JSX
       closeDrawer();
     } catch (cause) { setError(errorMessage(cause)); }
   }
-  async function adjust() {
-    if (!adjusting || !/^\d+$/.test(adjustmentQuantity) || Number(adjustmentQuantity) <= 0) { setError("数量必须是大于 0 的整数"); return; }
-    const delta = (adjustmentMode === "increase" ? 1 : -1) * Number(adjustmentQuantity);
+  async function adjust(part: Part) {
+    const text = adjustment[part.id] ?? "";
+    const delta = Number(text);
+    if (!/^[+-]?\d+$/.test(text) || !Number.isSafeInteger(delta) || delta === 0) { setError("请输入非零整数，正数增加库存，负数减少库存"); return; }
+    if (part.quantity + delta < 0) { setError("库存数量不能为负数"); return; }
     setError("");
     try {
-      const updated = normalizePart(await api.adjustStock(adjusting.id, delta, adjustmentReason));
+      const updated = normalizePart(await api.adjustStock(part.id, delta, "手工调整"));
       setParts((current) => current.map((item) => item.id === updated.id ? updated : item));
-      setAdjusting(null);
-      setAdjustmentQuantity("1");
+      setAdjustment((current) => ({ ...current, [part.id]: "" }));
+      if (api.listBoxes) {
+        try { setBoxes(await api.listBoxes()); } catch { /* 调整已完成，保留当前盒位数据 */ }
+      }
     } catch (cause) { setError(errorMessage(cause)); }
   }
   async function remove(part: Part) {
@@ -106,11 +105,13 @@ export function InventoryPage({ api = desktopApi }: { api?: InventoryApi }): JSX
     { id: "box", header: "盒位", width: 150, cell: (part) => `${part.box_id === null ? "未分配" : (boxNames.get(part.box_id) || `盒子 #${part.box_id}`)}${part.slot ? ` / ${part.slot}` : ""}` },
     { id: "quantity", header: "库存", width: 70, cell: (part) => part.quantity },
     { id: "actions", header: "操作", width: 250, cell: (part) => <div className="inventory-actions">
-      <button className="pn-button pn-button--ghost" type="button" onClick={() => openEdit(part)}>编辑资料</button>
-      <button className="pn-button pn-button--secondary" type="button" onClick={() => { setAdjusting(part); setAdjustmentQuantity("1"); setAdjustmentMode("increase"); setAdjustmentReason("采购入库"); setMorePartId(null); }}>调整库存</button>
-      {api.deletePart && <div className="inventory-more"><button className="pn-button pn-button--ghost" type="button" aria-label={`${part.name}更多操作`} aria-expanded={morePartId === part.id} onClick={() => setMorePartId((current) => current === part.id ? null : part.id)}>更多 ⋮</button>{morePartId === part.id && <div className="inventory-more__menu" role="menu"><button type="button" role="menuitem" onClick={() => { setMorePartId(null); openEdit(part); }}>编辑资料</button><button type="button" role="menuitem" onClick={() => { setMorePartId(null); setAdjusting(part); }}>调整库存</button><button type="button" role="menuitem" className="inventory-more__danger" onClick={() => { setMorePartId(null); void remove(part); }}>删除器件</button></div>}</div>}
+      <form className="inventory-adjust" onSubmit={(event) => { event.preventDefault(); void adjust(part); }}>
+        <input className="pn-control" aria-label={`${part.name}调整数量`} title="正数增加库存，负数减少库存" placeholder="±数量" type="number" step="1" required value={adjustment[part.id] ?? ""} onChange={(event) => setAdjustment((current) => ({ ...current, [part.id]: event.target.value }))} />
+        <button className="pn-button pn-button--secondary" type="submit">调整库存</button>
+      </form>
+      <div className="inventory-more"><button className="pn-button pn-button--icon pn-button--ghost" type="button" aria-label={`${part.name}更多操作`} aria-haspopup="menu" aria-expanded={morePartId === part.id} onClick={() => setMorePartId((current) => current === part.id ? null : part.id)}>…</button>{morePartId === part.id && <div className="inventory-more__menu" role="menu"><button type="button" role="menuitem" onClick={() => { setMorePartId(null); openEdit(part); }}>编辑资料</button>{api.deletePart && <button type="button" role="menuitem" className="inventory-more__danger" onClick={() => { setMorePartId(null); void remove(part); }}>删除器件</button>}</div>}</div>
     </div> },
-  ], [api.deletePart, boxNames, morePartId]);
+  ], [adjustment, api, boxNames, morePartId]);
   const toolbarActions = useMemo(() => <><input className="pn-control" aria-label="搜索库存" placeholder="名称、MPN 或 LCSC" value={search} onChange={(event) => setSearch(event.target.value)} /><button className="pn-button pn-button--primary" type="button" onClick={openCreate}>新增器件</button></>, [search, drawerOpen]);
   const inShell = usePageActions(toolbarActions);
   return <section className="inventory-page inventory-page--workspace" aria-label="库存管理">
@@ -119,16 +120,5 @@ export function InventoryPage({ api = desktopApi }: { api?: InventoryApi }): JSX
     {error && !drawerOpen && <p className="pn-inline-error" role="alert">{error}</p>}
     <DataTable label="器件列表" rows={parts} columns={columns} rowKey={(part) => part.id} emptyText="暂无器件" />
     <PartDrawer open={drawerOpen} editing={editing} form={form} boxes={boxes} quantityText={quantityText} error={error} onChange={setField} onQuantityChange={setQuantityText} onLookupLcsc={() => void lookupLcsc()} onSave={() => void save()} onRequestClose={closeDrawer} onRequestCloseReady={(request) => { drawerCloseRef.current = request; }} />
-    <Dialog open={Boolean(adjusting)} title="调整库存" onRequestClose={() => setAdjusting(null)}>
-      {adjusting && <form className="pn-dialog-form" onSubmit={(event) => { event.preventDefault(); void adjust(); }}>
-        <p className="inventory-adjust-summary"><strong>器件：</strong>{adjusting.name}<br /><strong>当前库存：</strong>{adjusting.quantity}</p>
-        <FormField label="操作方式" htmlFor="adjustment-mode"><div className="inventory-adjust-modes"><button type="button" className={`pn-button ${adjustmentMode === "increase" ? "pn-button--primary" : "pn-button--secondary"}`} onClick={() => setAdjustmentMode("increase")}>增加库存</button><button type="button" className={`pn-button ${adjustmentMode === "decrease" ? "pn-button--primary" : "pn-button--secondary"}`} onClick={() => setAdjustmentMode("decrease")}>减少库存</button></div></FormField>
-        <FormField label="数量" htmlFor="adjustment-quantity"><input id="adjustment-quantity" className="pn-control" type="number" min="1" step="1" value={adjustmentQuantity} onChange={(event) => setAdjustmentQuantity(event.target.value)} /></FormField>
-        <FormField label="原因" htmlFor="adjustment-reason"><select id="adjustment-reason" className="pn-control" value={adjustmentReason} onChange={(event) => setAdjustmentReason(event.target.value)}><option>采购入库</option><option>盘点修正</option><option>损坏报废</option><option>手工调整</option></select></FormField>
-        <p className="inventory-adjust-result">调整后库存：<strong>{adjusting.quantity + (adjustmentMode === "increase" ? 1 : -1) * (Number(adjustmentQuantity) || 0)}</strong></p>
-        {error && <p className="pn-inline-error" role="alert">{error}</p>}
-        <div className="pn-form-actions"><button className="pn-button pn-button--ghost" type="button" onClick={() => setAdjusting(null)}>取消</button><button className="pn-button pn-button--primary" type="submit">确认调整</button></div>
-      </form>}
-    </Dialog>
   </section>;
 }

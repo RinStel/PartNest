@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { InventoryPage } from "./InventoryPage";
@@ -11,6 +11,63 @@ const part = { id: "part-1", name: "10k resistor", category: "resistor", package
 const box = { id: 1, name: "BOX1", rows: 2, cols: 2, occupied_slots: ["A0"] };
 
 describe("InventoryPage", () => {
+  it.each(["新增器件", "编辑器件资料"])("closes %s with cancel and close, including native discard confirmation", async (title) => {
+    const api = { listParts: vi.fn().mockResolvedValue([part]), listBoxes: vi.fn().mockResolvedValue([box]), createPart: vi.fn(), updatePart: vi.fn(), adjustStock: vi.fn() };
+    render(<MemoryRouter><InventoryPage api={api} /></MemoryRouter>, { reactStrictMode: true });
+    await screen.findByText(part.name);
+    const open = () => {
+      if (title === "新增器件") fireEvent.click(screen.getByRole("button", { name: title }));
+      else {
+        fireEvent.click(screen.getByRole("button", { name: /更多操作$/ }));
+        fireEvent.click(screen.getByRole("menuitem", { name: "编辑资料" }));
+      }
+    };
+    for (const button of ["取消", "关闭"]) {
+      open();
+      fireEvent.click(screen.getByRole("button", { name: button }));
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: title })).not.toBeInTheDocument());
+      open();
+      fireEvent.change(screen.getByLabelText("数量"), { target: { value: "9" } });
+      let resolve!: (confirmed: boolean) => void;
+      vi.mocked(confirmDialog).mockReturnValueOnce(new Promise<boolean>((done) => { resolve = done; }));
+      fireEvent.click(screen.getByRole("button", { name: button }));
+      expect(screen.getByRole("dialog", { name: title })).toBeVisible();
+      await act(async () => resolve(false));
+      expect(screen.getByLabelText("数量")).toHaveValue(9);
+      vi.mocked(confirmDialog).mockResolvedValueOnce(true);
+      fireEvent.click(screen.getByRole("button", { name: button }));
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: title })).not.toBeInTheDocument());
+    }
+  });
+
+  it.each([2, -2, -3])("adjusts stock inline by %s and only offers edit in the ellipsis menu", async (delta) => {
+    const api = { listParts: vi.fn().mockResolvedValue([part]), createPart: vi.fn(), updatePart: vi.fn(), adjustStock: vi.fn().mockResolvedValue({ ...part, quantity: part.quantity + delta, version: 2 }) };
+    render(<MemoryRouter><InventoryPage api={api} /></MemoryRouter>);
+    await screen.findByText(part.name);
+    expect(screen.queryByRole("button", { name: "编辑资料" })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(`${part.name}调整数量`), { target: { value: String(delta) } });
+    fireEvent.click(screen.getByRole("button", { name: "调整库存" }));
+    await waitFor(() => expect(api.adjustStock).toHaveBeenCalledWith(part.id, delta, "手工调整"));
+    expect(await screen.findByRole("cell", { name: String(part.quantity + delta) })).toBeVisible();
+    expect(screen.getByLabelText(`${part.name}调整数量`)).toHaveValue(null);
+    const more = screen.getByRole("button", { name: /更多操作$/ });
+    expect(more).toHaveTextContent("…");
+    fireEvent.click(more);
+    expect(screen.getByRole("menuitem", { name: "编辑资料" })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: "调整库存" })).not.toBeInTheDocument();
+  });
+
+  it.each(["", "-1", "1.5", "9007199254740992"])("rejects invalid edited quantity %s", async (value) => {
+    const api = { listParts: vi.fn().mockResolvedValue([part]), createPart: vi.fn(), updatePart: vi.fn(), adjustStock: vi.fn() };
+    render(<MemoryRouter><InventoryPage api={api} /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: /更多操作$/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "编辑资料" }));
+    fireEvent.change(screen.getByLabelText("数量"), { target: { value } });
+    fireEvent.submit(screen.getByRole("button", { name: "保存器件" }).closest("form")!);
+    expect(await screen.findByRole("alert")).toHaveTextContent("数量必须是非负整数");
+    expect(api.updatePart).not.toHaveBeenCalled();
+  });
+
   it("shows the complete part form in a drawer", async () => {
     const api = { listParts: vi.fn().mockResolvedValue([]), listBoxes: vi.fn().mockResolvedValue([box]), createPart: vi.fn(), updatePart: vi.fn(), adjustStock: vi.fn() };
     render(<MemoryRouter><InventoryPage api={api} /></MemoryRouter>);
@@ -78,14 +135,14 @@ describe("InventoryPage", () => {
     render(<MemoryRouter><InventoryPage api={api} /></MemoryRouter>);
 
     await screen.findByText("10k resistor");
+    fireEvent.change(screen.getByLabelText("10k resistor调整数量"), { target: { value: "12" } });
     fireEvent.click(screen.getByRole("button", { name: "调整库存" }));
-    fireEvent.change(screen.getByLabelText("数量"), { target: { value: "12" } });
-    fireEvent.click(screen.getByRole("button", { name: "确认调整" }));
-    await waitFor(() => expect(adjustStock).toHaveBeenCalledWith("part-1", 12, "采购入库"));
+    await waitFor(() => expect(adjustStock).toHaveBeenCalledWith("part-1", 12, "手工调整"));
 
-    // Stocked again, so the edit form can shelve it; the quantity stays read-only.
-    fireEvent.click(screen.getByRole("button", { name: "编辑资料" }));
-    expect(screen.getByLabelText("数量")).toHaveAttribute("readonly");
+    // Stocked again, so the edit form can shelve it.
+    fireEvent.click(screen.getByRole("button", { name: /更多操作$/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "编辑资料" }));
+    expect(screen.getByLabelText("数量")).not.toHaveAttribute("readonly");
     fireEvent.change(screen.getByLabelText("收纳盒"), { target: { value: "1" } });
     fireEvent.click(screen.getByRole("button", { name: "选择盒位" }));
     fireEvent.click(screen.getByRole("button", { name: "A1 空闲" }));
@@ -99,7 +156,8 @@ describe("InventoryPage", () => {
     const updatePart = vi.fn().mockResolvedValue({ ...part, box_id: 2, slot: "B1", version: 2 });
     const api = { listParts: vi.fn().mockResolvedValue([part]), listBoxes: vi.fn().mockResolvedValue([box, secondBox]), createPart: vi.fn(), updatePart, adjustStock: vi.fn() };
     render(<MemoryRouter><InventoryPage api={api} /></MemoryRouter>);
-    fireEvent.click(await screen.findByRole("button", { name: "编辑资料" }));
+    fireEvent.click(await screen.findByRole("button", { name: /更多操作$/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "编辑资料" }));
     fireEvent.change(screen.getByLabelText("收纳盒"), { target: { value: "2" } });
     fireEvent.click(screen.getByRole("button", { name: "选择盒位" }));
     fireEvent.click(screen.getByRole("button", { name: "B1 空闲" }));
@@ -127,17 +185,17 @@ describe("InventoryPage", () => {
 
   it("routes cancel and repeated new through dirty confirmation", async () => {
     const api = { listParts: vi.fn().mockResolvedValue([]), createPart: vi.fn(), updatePart: vi.fn(), adjustStock: vi.fn() };
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const confirm = vi.mocked(confirmDialog).mockResolvedValue(false);
     render(<MemoryRouter><InventoryPage api={api} /></MemoryRouter>);
     fireEvent.click(screen.getByRole("button", { name: "新增器件" }));
     fireEvent.change(screen.getByLabelText("名称"), { target: { value: "pending" } });
     fireEvent.click(screen.getByRole("button", { name: "取消" }));
-    expect(confirm).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
     expect(screen.getByRole("dialog", { name: "新增器件" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "新增器件" }));
-    expect(confirm).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
     expect(screen.getByLabelText("名称")).toHaveValue("pending");
-    confirm.mockReturnValue(true);
+    confirm.mockResolvedValue(true);
     fireEvent.click(screen.getByRole("button", { name: "取消" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "新增器件" })).not.toBeInTheDocument());
   });
@@ -148,10 +206,9 @@ describe("InventoryPage", () => {
     expect(await screen.findByText("10k resistor")).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "规格" })).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "制造商" })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("10k resistor调整数量"), { target: { value: "2" } });
     fireEvent.click(screen.getByRole("button", { name: "调整库存" }));
-    fireEvent.change(screen.getByLabelText("数量"), { target: { value: "2" } });
-    fireEvent.click(screen.getByRole("button", { name: "确认调整" }));
-    await waitFor(() => expect(api.adjustStock).toHaveBeenCalledWith("part-1", 2, "采购入库"));
+    await waitFor(() => expect(api.adjustStock).toHaveBeenCalledWith("part-1", 2, "手工调整"));
   });
 
   it("shows LCSC ID as a dedicated inventory column", async () => {
@@ -183,16 +240,18 @@ describe("InventoryPage", () => {
     await waitFor(() => expect(listParts).toHaveBeenCalledTimes(2));
   });
 
-  it("saves all editable metadata and keeps quantity read-only during edit", async () => {
+  it("saves metadata and an edited quantity together", async () => {
     const api = { listParts: vi.fn().mockResolvedValue([part]), listBoxes: vi.fn().mockResolvedValue([box]), createPart: vi.fn(), updatePart: vi.fn().mockResolvedValue({ ...part, name: "edited", version: 2 }), adjustStock: vi.fn() };
     render(<MemoryRouter><InventoryPage api={api} /></MemoryRouter>);
     await screen.findByText("10k resistor");
-    fireEvent.click(screen.getByRole("button", { name: "编辑资料" }));
-    expect(screen.getByLabelText("数量")).toHaveAttribute("readonly");
+    fireEvent.click(screen.getByRole("button", { name: /更多操作$/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "编辑资料" }));
+    expect(screen.getByLabelText("数量")).not.toHaveAttribute("readonly");
     fireEvent.change(screen.getByLabelText("名称"), { target: { value: "edited" } });
     fireEvent.change(screen.getByLabelText("备注"), { target: { value: "test" } });
+    fireEvent.change(screen.getByLabelText("数量"), { target: { value: "7" } });
     fireEvent.click(screen.getByRole("button", { name: "保存器件" }));
-    await waitFor(() => expect(api.updatePart).toHaveBeenCalledWith("part-1", 1, expect.objectContaining({ name: "edited", note: "test", quantity: 3 })));
+    await waitFor(() => expect(api.updatePart).toHaveBeenCalledWith("part-1", 1, expect.objectContaining({ name: "edited", note: "test", quantity: 7 })));
   });
 
   it("allows zero-stock parts to be stocked while editing", async () => {
@@ -200,15 +259,16 @@ describe("InventoryPage", () => {
     const api = { listParts: vi.fn().mockResolvedValue([zero]), listBoxes: vi.fn().mockResolvedValue([{ ...box, occupied_slots: ["A0"] }]), createPart: vi.fn(), updatePart: vi.fn().mockResolvedValue({ ...zero, quantity: 4, box_id: 1, slot: "A1", version: 2 }), adjustStock: vi.fn() };
     render(<MemoryRouter><InventoryPage api={api} /></MemoryRouter>);
     await screen.findByText("10k resistor");
-    fireEvent.click(screen.getByRole("button", { name: "编辑资料" }));
+    fireEvent.click(screen.getByRole("button", { name: /更多操作$/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "编辑资料" }));
     const quantity = screen.getByLabelText("数量");
-    expect(quantity).toHaveAttribute("readonly");
+    expect(quantity).not.toHaveAttribute("readonly");
     fireEvent.change(quantity, { target: { value: "4" } });
     fireEvent.change(screen.getByLabelText("收纳盒"), { target: { value: "1" } });
     fireEvent.click(screen.getByRole("button", { name: "选择盒位" }));
     fireEvent.click(screen.getByRole("button", { name: "A1 空闲" }));
     fireEvent.click(screen.getByRole("button", { name: "保存器件" }));
-    await waitFor(() => expect(api.updatePart).toHaveBeenCalledWith("part-1", 1, expect.objectContaining({ quantity: 0, box_id: 1, slot: "A1" })));
+    await waitFor(() => expect(api.updatePart).toHaveBeenCalledWith("part-1", 1, expect.objectContaining({ quantity: 4, box_id: 1, slot: "A1" })));
   });
 });
 

@@ -139,7 +139,7 @@ fn stale_version_update_returns_conflict() {
     changed.name = "updated".into();
     let updated = update_part_service(&db, &part.id, part.version, changed.clone()).unwrap();
     assert_eq!(updated.version, part.version + 1);
-    assert_eq!(updated.quantity, 1);
+    assert_eq!(updated.quantity, 99);
     assert!(matches!(
         update_part_service(&db, &part.id, part.version, changed),
         Err(CommandError::Conflict)
@@ -163,28 +163,67 @@ fn editing_zero_stock_can_add_initial_quantity_and_audits_restock() {
 }
 
 #[test]
-fn editing_positive_stock_keeps_quantity_on_metadata_update() {
-    let db = database();
-    let box_record = create_box_service(&db, box_input(2, 2)).unwrap();
-    let part = create_part_service(&db, part_input(box_record.id, "A0", 3)).unwrap();
-    let updated = update_part_service(
-        &db,
-        &part.id,
-        part.version,
-        part_input(box_record.id, "A0", 99),
-    )
-    .unwrap();
-    assert_eq!(updated.quantity, 3);
-    assert_eq!(
-        db.connection()
-            .query_row(
-                "SELECT COUNT(*) FROM inventory_movements WHERE part_id = ?1",
-                [&part.id],
-                |row| row.get::<_, i64>(0)
-            )
-            .unwrap(),
-        1
-    );
+fn editing_positive_stock_audits_quantity_changes_and_releases_empty_slots() {
+    for target in [99, 1, 0, 3] {
+        let db = database();
+        let box_record = create_box_service(&db, box_input(2, 2)).unwrap();
+        let part = create_part_service(&db, part_input(box_record.id, "A0", 3)).unwrap();
+        let updated = update_part_service(
+            &db,
+            &part.id,
+            part.version,
+            part_input(box_record.id, "A0", target),
+        )
+        .unwrap();
+        assert_eq!(updated.quantity, target);
+        assert_eq!(
+            updated.box_id,
+            if target == 0 {
+                None
+            } else {
+                Some(box_record.id)
+            }
+        );
+        assert_eq!(
+            updated.slot.as_deref(),
+            if target == 0 { None } else { Some("A0") }
+        );
+        assert_eq!(
+            db.connection()
+                .query_row(
+                    "SELECT COUNT(*) FROM inventory_movements WHERE part_id = ?1",
+                    [&part.id],
+                    |row| row.get::<_, i64>(0)
+                )
+                .unwrap(),
+            if target == 3 { 1 } else { 2 }
+        );
+        if target != 3 {
+            let movement = db.connection().query_row(
+            "SELECT movement_type, quantity, before_quantity, after_quantity FROM inventory_movements WHERE part_id = ?1 ORDER BY movement_sequence DESC LIMIT 1",
+            [&part.id],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?, row.get::<_, i64>(3)?)),
+        ).unwrap();
+            assert_eq!(movement, ("adjust".into(), target - 3, 3, target));
+        }
+        assert!(update_part_service(
+            &db,
+            &part.id,
+            updated.version,
+            part_input(box_record.id, "A0", -1)
+        )
+        .is_err());
+        assert!(matches!(
+            update_part_service(
+                &db,
+                &part.id,
+                part.version,
+                part_input(box_record.id, "A0", 5)
+            ),
+            Err(CommandError::Conflict)
+        ));
+        assert_eq!(list_parts_service(&db, None).unwrap()[0], updated);
+    }
 }
 
 #[test]
