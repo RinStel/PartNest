@@ -332,9 +332,7 @@ fn reimporting_only_the_same_html_preserves_the_companion_table() {
     let db = Database::open(root.path().join("partnest.db")).unwrap();
     let cache = InteractiveBomCache::new(&db, root.path().join("cache"));
     let (html, csv) = sources(root.path());
-    let paired = cache
-        .import_project(&html, None, None, Some(&csv))
-        .unwrap();
+    let paired = cache.import_project(&html, None, None, Some(&csv)).unwrap();
     let retained = cache.import_project(&html, None, None, None).unwrap();
     assert_eq!(retained.project_id, paired.project_id);
     assert!(retained.has_table);

@@ -34,6 +34,9 @@ pnpm --filter @partnest/desktop dev   # 仅前端开发，不能直接调用本�
 ```
 
 快速验证不运行 Rust 集成测试、不链接 release EXE；正式发布前仍需完整验证。
+Rust 的 13 组集成测试由一个 `integration` 测试目标组织，共享一次链接；原有测试文件、场景和断言保留。
+在已准备好 MSVC 环境的终端中，可按模块单独运行，例如
+`cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --test integration interactive_welding`。
 
 Rust 相关命令在 `call VsDevCmd.bat -arch=x64 && set CC= && set CXX=` 的子进程中运行。全局设置了带空格的
 `CC`（例如 `C:\Program Files\...\cl.exe`）时，`libsqlite3-sys` 的构建脚本会以
