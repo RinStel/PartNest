@@ -4,7 +4,7 @@ use super::{
     cache::{parse_interactive_source, read_source, CacheError, ImportedProject},
     interactive_html::parse_interactive_html_text_with_companion,
     projects::{self, ProjectKind, ProjectRecord},
-    tabular::inspect_tabular_bom,
+    tabular::{inspect_tabular_bom, inspect_tabular_bytes},
     types::{FieldMapping, ImportPreview, NormalizedBomDto},
 };
 use crate::db::Database;
@@ -31,7 +31,10 @@ pub fn prepare_import(
         ProjectKind::Interactive => {
             parse_interactive_source(&bytes, &original_name, companion_path)?
         }
-        ProjectKind::Tabular => (table(path, mapping)?, None),
+        ProjectKind::Tabular => (
+            ready_table(inspect_tabular_bytes(path, &bytes, mapping)?)?,
+            None,
+        ),
     };
     Ok(PreparedImport {
         source_path: path.to_owned(),
@@ -49,6 +52,24 @@ pub fn commit_import(
     name: Option<&str>,
 ) -> Result<ImportedProject, CacheError> {
     let tx = db.transaction()?;
+    // Reimporting the identical HTML without a replacement table is not a
+    // request to drop its existing companion or merged analysis. Keep both.
+    if prepared.kind == ProjectKind::Interactive && prepared.companion.is_none() {
+        match projects::project_by_sha256(db, &prepared.sha256) {
+            Ok(record) if record.has_table => {
+                projects::ensure_project_mutable(db, &record.id)?;
+                let record = match name.map(str::trim).filter(|name| !name.is_empty()) {
+                    Some(name) => projects::rename_project(db, &record.id, name)?,
+                    None => record,
+                };
+                let normalized = record.snapshot()?;
+                tx.commit()?;
+                return Ok(imported(record, normalized));
+            }
+            Ok(_) | Err(projects::ProjectError::Missing(_)) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
     let record = projects::record_project_with_digest(
         db,
         &prepared.source_path,
@@ -140,7 +161,11 @@ pub fn commit_supplement(
 }
 
 fn table(path: &Path, mapping: Option<&FieldMapping>) -> Result<NormalizedBomDto, CacheError> {
-    match inspect_tabular_bom(path, mapping)? {
+    ready_table(inspect_tabular_bom(path, mapping)?)
+}
+
+fn ready_table(preview: ImportPreview) -> Result<NormalizedBomDto, CacheError> {
+    match preview {
         ImportPreview::Ready(bom) => Ok(bom),
         ImportPreview::NeedsMapping { .. } => Err(CacheError::NeedsMapping),
     }

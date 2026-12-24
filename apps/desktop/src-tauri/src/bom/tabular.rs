@@ -1,10 +1,11 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt, fs,
+    io::Cursor,
     path::Path,
 };
 
-use calamine::{open_workbook_auto, Data, Reader};
+use calamine::{open_workbook_auto_from_rs, Data, Reader};
 use csv::{ReaderBuilder, StringRecord};
 use encoding_rs::UTF_16LE;
 
@@ -106,7 +107,17 @@ pub fn inspect_tabular_bom(
     mapping: Option<&FieldMapping>,
 ) -> Result<ImportPreview, TabularError> {
     let path = path.as_ref();
-    let table = read_table(path)?;
+    inspect_tabular_bytes(path, &fs::read(path)?, mapping)
+}
+
+/// Parse the same bytes used to identify an imported project, without opening
+/// the source file a second time.
+pub(super) fn inspect_tabular_bytes(
+    path: &Path,
+    bytes: &[u8],
+    mapping: Option<&FieldMapping>,
+) -> Result<ImportPreview, TabularError> {
+    let table = read_table(path, bytes)?;
     let (resolved, ambiguous) = resolve_mapping(&table.headers, mapping);
     if ambiguous || !has_required_mapping(&resolved) {
         return Ok(ImportPreview::NeedsMapping {
@@ -133,40 +144,31 @@ pub fn parse_tabular_bom(
     path: impl AsRef<Path>,
     mapping: Option<&FieldMapping>,
 ) -> Result<NormalizedBomDto, TabularError> {
-    let path = path.as_ref();
-    let table = read_table(path)?;
-    let (resolved, ambiguous) = resolve_mapping(&table.headers, mapping);
-    if ambiguous || !has_required_mapping(&resolved) {
-        return Err(TabularError::InvalidRecord {
+    match inspect_tabular_bom(path, mapping)? {
+        ImportPreview::Ready(bom) => Ok(bom),
+        ImportPreview::NeedsMapping { .. } => Err(TabularError::InvalidRecord {
             row: 1,
             reason: "field mapping is required".into(),
-        });
+        }),
     }
-    let source_name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or_default()
-        .to_owned();
-    normalize_table(source_name, table, &resolved)
 }
 
 /// Pick the reader from the file name: spreadsheets go to calamine, which
-/// detects xls versus xlsx by content once it is handed the file.
-fn read_table(path: &Path) -> Result<Table, TabularError> {
+/// detects xls versus xlsx from the bytes.
+fn read_table(path: &Path, bytes: &[u8]) -> Result<Table, TabularError> {
     match path
         .extension()
         .and_then(|ext| ext.to_str())
         .map(|ext| ext.to_ascii_lowercase())
         .as_deref()
     {
-        Some("xls") | Some("xlsx") => read_xlsx(path),
-        _ => read_csv(path),
+        Some("xls") | Some("xlsx") => read_xlsx(bytes),
+        _ => read_csv(bytes),
     }
 }
 
-fn read_csv(path: &Path) -> Result<Table, TabularError> {
-    let bytes = fs::read(path)?;
-    let text = decode_text(&bytes)?;
+fn read_csv(bytes: &[u8]) -> Result<Table, TabularError> {
+    let text = decode_text(bytes)?;
     let mut candidates = Vec::new();
     let mut malformed = Vec::new();
     for delimiter in *b",\t" {
@@ -232,9 +234,9 @@ fn read_csv(path: &Path) -> Result<Table, TabularError> {
     })
 }
 
-fn read_xlsx(path: &Path) -> Result<Table, TabularError> {
-    let mut workbook =
-        open_workbook_auto(path).map_err(|error| TabularError::Workbook(error.to_string()))?;
+fn read_xlsx(bytes: &[u8]) -> Result<Table, TabularError> {
+    let mut workbook = open_workbook_auto_from_rs(Cursor::new(bytes))
+        .map_err(|error| TabularError::Workbook(error.to_string()))?;
     let sheet_names = workbook.sheet_names().to_owned();
     for sheet_name in sheet_names {
         let range = workbook
@@ -550,5 +552,21 @@ fn component_key(lcsc: &str, mpn: &str, value: &str, package: &str, name: &str) 
         format!("value:{value}|package:{package}|name:{name}")
     } else {
         String::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn import_uses_supplied_bytes_even_without_a_source_file() {
+        let bytes = b"Quantity,Designator,Footprint,Value\n1,R1,0603,10k\n";
+        let preview = inspect_tabular_bytes(Path::new("missing.csv"), bytes, None).unwrap();
+        let ImportPreview::Ready(bom) = preview else {
+            panic!("expected a parsed BOM");
+        };
+        assert_eq!(bom.groups[0].designators, ["R1"]);
+        assert_eq!(bom.source_name, "missing.csv");
     }
 }

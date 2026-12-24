@@ -325,3 +325,27 @@ fn prepared_supplement_rechecks_session_state_at_commit() {
     assert!(commit_supplement(&db, prepared).is_err());
     assert!(!project_record(&db, &imported.project_id).unwrap().has_table);
 }
+
+#[test]
+fn reimporting_only_the_same_html_preserves_the_companion_table() {
+    let root = tempdir().unwrap();
+    let db = Database::open(root.path().join("partnest.db")).unwrap();
+    let cache = InteractiveBomCache::new(&db, root.path().join("cache"));
+    let (html, csv) = sources(root.path());
+    let paired = cache
+        .import_project(&html, None, None, Some(&csv))
+        .unwrap();
+    let retained = cache.import_project(&html, None, None, None).unwrap();
+    assert_eq!(retained.project_id, paired.project_id);
+    assert!(retained.has_table);
+    assert_eq!(retained.normalized.groups, paired.normalized.groups);
+    let companion: Option<String> = db
+        .connection()
+        .query_row(
+            "SELECT companion_json FROM project_assets WHERE project_id = ?1",
+            [&retained.project_id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(companion.is_some());
+}

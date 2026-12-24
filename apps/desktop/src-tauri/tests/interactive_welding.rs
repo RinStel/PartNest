@@ -484,3 +484,37 @@ fn an_unsupported_extension_is_rejected_before_anything_is_stored() {
 fn hash(path: &Path) -> String {
     hex::encode(Sha256::digest(fs::read(path).unwrap()))
 }
+
+#[test]
+fn a_failed_canvas_open_keeps_the_previous_welding_session() {
+    let root = tempdir().unwrap();
+    let db = Database::open(root.path().join("partnest.db")).unwrap();
+    let cache_dir = root.path().join("blocked-cache");
+    // A regular file at the cache directory path fails on any platform,
+    // including when tests run as an administrator.
+    fs::write(&cache_dir, b"not a directory").unwrap();
+    let cache = InteractiveBomCache::new(&db, &cache_dir);
+    let table = root.path().join("table.csv");
+    fs::write(
+        &table,
+        "Quantity,Designator,Footprint,Value\n1,R1,0603,10k\n",
+    )
+    .unwrap();
+    let previous = open_project(&cache, &table, None);
+    let next = cache.import_project(&fixture(), None, None, None).unwrap();
+    assert!(cache.open_project_welding(&next.project_id).is_err());
+    assert_eq!(active_sessions(&db), 1);
+    let active: String = db
+        .connection()
+        .query_row(
+            "SELECT id FROM welding_sessions WHERE status = 'active'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(active, previous.session_id);
+    let selection = cache
+        .resolve_bom_selection(&previous.token, &["R1".into()])
+        .unwrap();
+    assert_eq!(selection.session_id, previous.session_id);
+}

@@ -159,11 +159,39 @@ struct DesignatorBinding {
     side: Option<BomSide>,
 }
 
-/// A cached interactive copy reopened for a new session.
-struct ReopenedCanvas {
-    cache_path: PathBuf,
+/// All fallible canvas work is complete before we switch the active session.
+struct PreparedSession {
+    cache_path: Option<PathBuf>,
     token: String,
     normalized: NormalizedBomDto,
+    designators: BTreeMap<String, DesignatorBinding>,
+}
+
+impl PreparedSession {
+    fn publish(
+        self,
+        session_id: String,
+        record: &ProjectRecord,
+        active: &mut Option<ActiveSession>,
+    ) -> CachedBomSession {
+        *active = Some(ActiveSession {
+            session_id: session_id.clone(),
+            token: self.token.clone(),
+            designators: self.designators,
+        });
+        CachedBomSession {
+            session_id,
+            project_id: record.id.clone(),
+            project_name: record.name.clone(),
+            original_name: record.original_name.clone(),
+            sha256: record.sha256.clone(),
+            cache_name: record.cache_name.clone(),
+            cache_path: self.cache_path,
+            kind: record.kind,
+            token: self.token,
+            normalized: self.normalized,
+        }
+    }
 }
 
 /// A verified cached canvas, free of the bridge payload.
@@ -451,28 +479,43 @@ impl<'db> InteractiveBomCache<'db> {
             return Ok(None);
         };
         let record = project_record(self.db, &project_id)?;
-        Ok(Some(self.publish_session(&session_id, &record)?))
+        let prepared = self.prepare_session(&record)?;
+        let mut active = self
+            .active
+            .lock()
+            .map_err(|_| CacheError::Io(std::io::Error::other("session lock poisoned")))?;
+        self.db.connection().execute(
+            "UPDATE welding_sessions SET updated_at = ?1 WHERE id = ?2 AND status = 'active'",
+            rusqlite::params![crate::db::utc_now(), session_id],
+        )?;
+        Ok(Some(prepared.publish(session_id, &record, &mut active)))
     }
 
-    /// Verify a cached interactive copy, re-issue its bridge token, and rebuild
-    /// the designator bindings the host trusts for that canvas.
-    fn reopen_canvas(&self, record: &ProjectRecord) -> Result<ReopenedCanvas, CacheError> {
-        let canvas = self.cached_canvas(record)?;
+    /// Prepare the bridge token, designator bindings and optional render file
+    /// together. No welding session changes until preparation succeeds.
+    fn prepare_session(&self, record: &ProjectRecord) -> Result<PreparedSession, CacheError> {
         let normalized = record.snapshot()?;
         let token = Uuid::new_v4().to_string();
         let designators = bindings(&normalized)?;
-        let cache_path = validate_cache_path(&self.cache_dir, &record.cache_name)?;
-        self.write_cache_atomically(
-            &cache_path,
-            &canvas.source,
-            &token,
-            &designators,
-            canvas.companion.as_ref(),
-        )?;
-        Ok(ReopenedCanvas {
+        let cache_path = if record.kind == ProjectKind::Interactive {
+            let canvas = self.cached_canvas(record)?;
+            let path = validate_cache_path(&self.cache_dir, &record.cache_name)?;
+            self.write_cache_atomically(
+                &path,
+                &canvas.source,
+                &token,
+                &designators,
+                canvas.companion.as_ref(),
+            )?;
+            Some(path)
+        } else {
+            None
+        };
+        Ok(PreparedSession {
             cache_path,
             token,
             normalized,
+            designators,
         })
     }
 
@@ -540,68 +583,18 @@ impl<'db> InteractiveBomCache<'db> {
     /// reused, so leaving and returning keeps the takes recorded so far.
     pub fn open_project_welding(&self, project_id: &str) -> Result<CachedBomSession, CacheError> {
         let record = project_record(self.db, project_id)?;
-        let session_id = {
-            let tx = self.db.transaction()?;
-            let session_id = activate_session(&tx, &record.id)?;
-            tx.commit()?;
-            session_id
-        };
-        self.publish_session(&session_id, &record)
-    }
-
-    /// Publish a session that is already active in the database against a stored
-    /// project: reopen whatever the project owns as its source of truth, mint the
-    /// bridge token, and bind the designators that token may select.
-    fn publish_session(
-        &self,
-        session_id: &str,
-        record: &ProjectRecord,
-    ) -> Result<CachedBomSession, CacheError> {
-        let (normalized, cache_path, token) = match record.kind {
-            ProjectKind::Interactive => {
-                let canvas = self.reopen_canvas(record)?;
-                // The canvas only accepts the token baked into its cached copy.
-                (canvas.normalized, Some(canvas.cache_path), canvas.token)
-            }
-            // Table projects have no canvas: the analysis snapshot drives the
-            // workspace and the operator picks designators from the tray.
-            ProjectKind::Tabular => (record.snapshot()?, None, Uuid::new_v4().to_string()),
-        };
-        self.record_active_session(session_id, &token, bindings(&normalized)?)?;
-        Ok(CachedBomSession {
-            session_id: session_id.to_owned(),
-            project_id: record.id.clone(),
-            project_name: record.name.clone(),
-            original_name: record.original_name.clone(),
-            sha256: record.sha256.clone(),
-            cache_name: record.cache_name.clone(),
-            cache_path,
-            kind: record.kind,
-            token,
-            normalized,
-        })
-    }
-
-    fn record_active_session(
-        &self,
-        session_id: &str,
-        token: &str,
-        designators: BTreeMap<String, DesignatorBinding>,
-    ) -> Result<(), CacheError> {
-        self.db.connection().execute(
-            "UPDATE welding_sessions SET updated_at = ?1 WHERE id = ?2 AND status = 'active'",
-            rusqlite::params![crate::db::utc_now(), session_id],
-        )?;
-        *self
+        let prepared = self.prepare_session(&record)?;
+        // Hold the runtime state lock across the transaction so publication
+        // after commit cannot fail due to a poisoned lock. Rendering failed?
+        // Nothing has cancelled the previous active session yet.
+        let mut active = self
             .active
             .lock()
-            .map_err(|_| CacheError::Io(std::io::Error::other("session lock poisoned")))? =
-            Some(ActiveSession {
-                session_id: session_id.to_owned(),
-                token: token.to_owned(),
-                designators,
-            });
-        Ok(())
+            .map_err(|_| CacheError::Io(std::io::Error::other("session lock poisoned")))?;
+        let tx = self.db.transaction()?;
+        let session_id = activate_session(&tx, &record.id)?;
+        tx.commit()?;
+        Ok(prepared.publish(session_id, &record, &mut active))
     }
 
     fn write_cache_atomically(
