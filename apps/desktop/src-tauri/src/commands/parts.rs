@@ -525,11 +525,11 @@ pub fn adjust_stock_service(
         return Err(CommandError::Validation("数量调整和原因不能为空".into()));
     }
     let transaction = db.transaction()?;
-    let quantity: i64 = transaction
+    let (quantity, has_location): (i64, bool) = transaction
         .query_row(
-            "SELECT quantity FROM parts WHERE id = ?1 AND deleted_at IS NULL",
+            "SELECT quantity, box_id IS NOT NULL AND slot IS NOT NULL FROM parts WHERE id = ?1 AND deleted_at IS NULL",
             [id],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?
         .ok_or_else(|| CommandError::NotFound("器件不存在".into()))?;
@@ -538,6 +538,11 @@ pub fn adjust_stock_service(
         .ok_or_else(|| CommandError::Validation("库存数量超出范围".into()))?;
     if new_quantity < 0 {
         return Err(CommandError::Validation("库存数量不能为负数".into()));
+    }
+    if new_quantity > 0 && !has_location {
+        return Err(CommandError::Validation(
+            "请在编辑器件时选择收纳盒和盒位，再调整库存".into(),
+        ));
     }
     let sequence = next_movement_sequence(&transaction)?;
     transaction.execute(

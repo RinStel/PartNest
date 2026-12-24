@@ -16,9 +16,11 @@ it("filters inventory without querying again and can return to the complete list
   ]), createPart: vi.fn(), updatePart: vi.fn(), adjustStock: vi.fn() };
   render(<MemoryRouter><InventoryPage api={api} /></MemoryRouter>);
   await screen.findByText("MCU");
-  fireEvent.click(screen.getByRole("button", { name: /零库存/ }));
+  const filters = within(screen.getByRole("group", { name: "库存视图" }));
+  expect(filters.getAllByRole("button")).toHaveLength(2);
+  expect(filters.getByRole("button", { name: /全部器件\s*2/ })).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(filters.getByRole("button", { name: /零库存\s*1/ }));
   expect(screen.queryByText("MCU")).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: /未分配盒位/ }));
   expect(screen.getByText("LED")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "清除筛选" }));
   expect(screen.getByText("MCU")).toBeInTheDocument();

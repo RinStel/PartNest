@@ -305,10 +305,20 @@ fn boxes_use_integer_ids_and_zero_stock_releases_its_location() {
         .unwrap()
         .iter()
         .all(|item| item.slot.is_none()));
-    let replenished = adjust_stock_service(&db, &part.id, 2, "补库").unwrap();
-    assert_eq!(replenished.quantity, 2);
-    assert_eq!(replenished.box_id, None);
-    assert_eq!(replenished.slot, None);
+    assert!(matches!(
+        adjust_stock_service(&db, &part.id, 2, "补库"),
+        Err(CommandError::Validation(_))
+    ));
+    assert_eq!(list_parts_service(&db, None).unwrap()[0], cleared);
+    let failed_movements: i64 = db
+        .connection()
+        .query_row(
+            "SELECT COUNT(*) FROM inventory_movements WHERE part_id = ?1 AND reason = '补库'",
+            [&part.id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(failed_movements, 0);
     assert!(list_boxes_service(&db).unwrap()[0]
         .occupied_slots
         .is_empty());

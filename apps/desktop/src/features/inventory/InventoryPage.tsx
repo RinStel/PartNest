@@ -13,7 +13,7 @@ const toInput = (part: Part): PartInput => ({ ...part, category: part.category ?
 export function InventoryPage({ api = desktopApi }: { api?: InventoryApi }): JSX.Element {
   const [parts, setParts] = useState<Part[]>([]);
   const [boxes, setBoxes] = useState<Box[]>([]);
-  const [view, setView] = useState<"all" | "empty" | "unassigned">("all");
+  const [view, setView] = useState<"all" | "empty">("all");
   const [loading, setLoading] = useState(true);
   const requestId = useRef(0);
   const [search, setSearch] = useState("");
@@ -53,7 +53,7 @@ export function InventoryPage({ api = desktopApi }: { api?: InventoryApi }): JSX
     if (drawerOpen) { const requestClose = drawerCloseRef.current; if (requestClose) void requestClose().then((closed) => { if (closed) beginCreate(); }); return; }
     beginCreate();
   };
-  const openEdit = (part: Part) => { setEditing(part); setForm(toInput(part)); setQuantityText(String(part.quantity)); setError(""); setDrawerOpen(true); };
+  const openEdit = (part: Part, quantity = part.quantity) => { setEditing(part); setForm(toInput(part)); setQuantityText(String(quantity)); setError(""); setDrawerOpen(true); };
   const closeDrawer = () => { setDrawerOpen(false); setEditing(null); setForm({ ...blankPart }); setQuantityText("0"); };
   const boxNames = useMemo(() => new Map(boxes.map((box) => [box.id, box.name])), [boxes]);
   async function save() {
@@ -61,11 +61,13 @@ export function InventoryPage({ api = desktopApi }: { api?: InventoryApi }): JSX
     try {
       if (!/^\d+$/.test(quantityText) || !Number.isSafeInteger(Number(quantityText))) { setError("数量必须是非负整数"); return; }
       const input = { ...form, quantity: Number(quantityText) };
+      if (input.quantity > 0 && (input.box_id === null || !input.slot)) { setError("有库存的器件必须选择收纳盒和盒位"); return; }
       const saved = normalizePart(editing ? await api.updatePart(editing.id, editing.version, input) : await api.createPart(input));
       setParts((current) => editing ? current.map((part) => part.id === saved.id ? saved : part) : [...current, saved]);
       if (api.listBoxes) {
         try { setBoxes(await api.listBoxes()); } catch { /* 保存已完成，盒位刷新失败时保留当前数据 */ }
       }
+      setAdjustment((current) => ({ ...current, [saved.id]: "" }));
       closeDrawer();
     } catch (cause) { setError(errorMessage(cause)); }
   }
@@ -73,7 +75,13 @@ export function InventoryPage({ api = desktopApi }: { api?: InventoryApi }): JSX
     const text = adjustment[part.id] ?? "";
     const delta = Number(text);
     if (!/^[+-]?\d+$/.test(text) || !Number.isSafeInteger(delta) || delta === 0) { setError("请输入非零整数，正数增加库存，负数减少库存"); return; }
-    if (part.quantity + delta < 0) { setError("库存数量不能为负数"); return; }
+    const nextQuantity = part.quantity + delta;
+    if (!Number.isSafeInteger(nextQuantity)) { setError("库存数量超出范围"); return; }
+    if (nextQuantity < 0) { setError("库存数量不能为负数"); return; }
+    if (nextQuantity > 0 && (part.box_id === null || !part.slot)) {
+      openEdit(part, nextQuantity);
+      return;
+    }
     setError("");
     try {
       const updated = normalizePart(await api.adjustStock(part.id, delta, "手工调整"));
@@ -129,8 +137,7 @@ export function InventoryPage({ api = desktopApi }: { api?: InventoryApi }): JSX
   const toolbarActions = useMemo(() => <><input className="pn-control" aria-label="搜索库存" placeholder="搜索名称、MPN 或 LCSC" value={search} onChange={(event) => setSearch(event.target.value)} /><button className="pn-button pn-button--primary" type="button" onClick={openCreate}>新增器件</button></>, [search, drawerOpen]);
   const inShell = usePageActions(toolbarActions);
   const zero = parts.filter(p => p.quantity === 0);
-  const unassigned = parts.filter(p => p.box_id == null || !p.slot);
-  const visible = view === "empty" ? zero : view === "unassigned" ? unassigned : parts;
+  const visible = view === "empty" ? zero : parts;
   const reset = () => { setSearch(""); setView("all"); };
   return <section className="inventory-page inventory-page--workspace" aria-label="库存管理">
     {!inShell && <div className="inventory-local-toolbar">{toolbarActions}</div>}
@@ -139,7 +146,6 @@ export function InventoryPage({ api = desktopApi }: { api?: InventoryApi }): JSX
     <div className="pn-list-bar"><ListFilters label="库存视图" value={view} onChange={setView} options={[
       { value: "all", label: "全部器件", count: parts.length },
       { value: "empty", label: "零库存", count: zero.length },
-      { value: "unassigned", label: "未分配盒位", count: unassigned.length },
     ]} />{(search || view !== "all") && <button className="pn-text-action" type="button" onClick={reset}>清除筛选</button>}</div>
     <DataTable label="器件列表" rows={visible} columns={columns} rowKey={(part) => part.id} emptyText={loading ? "正在读取库存…" : loadFailed ? "库存暂不可用" : search || view !== "all" ? "没有符合条件的器件" : "暂无器件，点击「新增器件」开始入库。"} />
     <PartDrawer open={drawerOpen} editing={editing} form={form} boxes={boxes} quantityText={quantityText} error={error} onChange={setField} onQuantityChange={setQuantityText} onLookupLcsc={() => void lookupLcsc()} onSave={() => void save()} onRequestClose={closeDrawer} onRequestCloseReady={(request) => { drawerCloseRef.current = request; }} />

@@ -126,28 +126,24 @@ describe("InventoryPage", () => {
     await waitFor(() => expect(createPart).toHaveBeenCalledWith(expect.objectContaining({ quantity: 0, box_id: null, slot: null })));
   });
 
-  it("restocks a depleted part through the ledger, then lets it be shelved again", async () => {
+  it("requires a location before committing a quick restock of a depleted part", async () => {
     const depleted = { ...part, quantity: 0, box_id: null, slot: null };
-    const restocked = { ...depleted, quantity: 12, version: 2 };
-    const adjustStock = vi.fn().mockResolvedValue(restocked);
-    const updatePart = vi.fn().mockResolvedValue({ ...restocked, box_id: 1, slot: "A1", version: 3 });
+    const adjustStock = vi.fn();
+    const updatePart = vi.fn().mockResolvedValue({ ...depleted, quantity: 12, box_id: 1, slot: "A1", version: 2 });
     const api = { listParts: vi.fn().mockResolvedValue([depleted]), listBoxes: vi.fn().mockResolvedValue([box]), createPart: vi.fn(), updatePart, adjustStock };
     render(<MemoryRouter><InventoryPage api={api} /></MemoryRouter>);
 
     await screen.findByText("10k resistor");
     fireEvent.change(screen.getByLabelText("10k resistor调整数量"), { target: { value: "12" } });
     fireEvent.click(screen.getByRole("button", { name: "调整库存" }));
-    await waitFor(() => expect(adjustStock).toHaveBeenCalledWith("part-1", 12, "手工调整"));
-
-    // Stocked again, so the edit form can shelve it.
-    fireEvent.click(screen.getByRole("button", { name: /更多操作$/ }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "编辑资料" }));
-    expect(screen.getByLabelText("数量")).not.toHaveAttribute("readonly");
+    expect(await screen.findByLabelText("数量")).toHaveValue(12);
+    expect(adjustStock).not.toHaveBeenCalled();
+    expect(updatePart).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText("收纳盒"), { target: { value: "1" } });
     fireEvent.click(screen.getByRole("button", { name: "选择盒位" }));
     fireEvent.click(screen.getByRole("button", { name: "A1 空闲" }));
     fireEvent.click(screen.getByRole("button", { name: "保存器件" }));
-    await waitFor(() => expect(updatePart).toHaveBeenCalledWith("part-1", 2, expect.objectContaining({ quantity: 12, box_id: 1, slot: "A1" })));
+    await waitFor(() => expect(updatePart).toHaveBeenCalledWith("part-1", 1, expect.objectContaining({ quantity: 12, box_id: 1, slot: "A1" })));
     expect(await screen.findByRole("cell", { name: "12" })).toBeVisible();
   });
 
