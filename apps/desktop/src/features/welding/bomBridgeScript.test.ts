@@ -50,6 +50,35 @@ afterEach(() => {
 });
 
 describe("交互式 BOM bridge", () => {
+  it("嘉立创逐位号表只上报真正的位号列，不把元件编号误判成位号", async () => {
+    const { spy, doc } = loadBridge(`
+      <canvas id="smt-engine-canvas"></canvas><button>位号聚合</button><button class="active_hash">位号不聚合</button>
+      <table><tbody><tr><td><input type="checkbox"></td><td>R1</td><td>顶层</td><td>10k</td><td>R2</td><td>0603</td><td>C100</td></tr></tbody></table>`, ["R1", "R2"]);
+    doc.querySelector("input")!.click();
+    expect(await reportedDesignators(spy)).toEqual([]);
+    doc.querySelectorAll("td")[4].click();
+    expect(await reportedDesignators(spy)).toEqual([["R1"]]);
+  });
+
+  it("嘉立创 3D/简图点击读取内联选中行，但单独样式变化或悬停不触发选择", async () => {
+    const { spy, doc } = loadBridge(`
+      <canvas id="smt-engine-canvas"></canvas><button>位号聚合</button><button class="active_hash">位号不聚合</button>
+      <table><tbody><tr><td></td><td>R1</td><td>顶层</td><td>10k</td><td>R2</td><td>0603</td><td>C100</td></tr></tbody></table>`, ["R1", "R2"]);
+    const row = doc.querySelector("tr")!;
+    row.style.backgroundColor = "#e6f7ff";
+    expect(await reportedDesignators(spy)).toEqual([]);
+    doc.querySelector("canvas")!.click();
+    await new Promise((resolve) => setTimeout(resolve, 430));
+    expect(await reportedDesignators(spy)).toEqual([["R1"]]);
+  });
+
+  it("嘉立创聚合行显示位号被截断时不猜测剩余位号", async () => {
+    const { spy, doc } = loadBridge(`
+      <canvas id="smt-engine-canvas"></canvas><button class="active_hash">位号聚合</button><button>位号不聚合</button>
+      <table><tbody><tr><td></td><td><p>R1</p><p>3个器件</p></td><td></td><td>10k</td><td>R2</td><td>0603</td><td>C100</td><td></td></tr></tbody></table>`, ["R1", "R2"]);
+    doc.querySelectorAll("td")[1].click();
+    expect(await reportedDesignators(spy)).toEqual([]);
+  });
   it("在操作者交互之前保持沉默", async () => {
     const { spy, doc } = loadBridge(`<div class="selected"><span>R1</span></div>`, ["R1", "R2"]);
 

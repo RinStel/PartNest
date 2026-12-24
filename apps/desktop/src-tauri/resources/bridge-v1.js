@@ -100,10 +100,84 @@
     });
   };
 
+  // EasyEDA's offline SMT-UI uses hashed CSS module names and inline
+  // background colours for its selection; grouped rows also truncate refs.
+  // Prefer its own individual-designator view so picking a board component
+  // cannot silently expand a selected placement into its entire BOM group.
+  let nativeViewer = false;
+  let nativeTimer = 0;
+  const individualButton = () => Array.from(document.querySelectorAll("button"))
+    .find((node) => ["位号不聚合", "Ungrouped"].includes(node.textContent.trim()));
+  const groupedButton = () => Array.from(document.querySelectorAll("button"))
+    .find((node) => ["位号聚合", "Grouped"].includes(node.textContent.trim()));
+  const individualMode = () => {
+    const button = individualButton();
+    return !!button && /(?:^|\s)active(?:_|\s|$)/.test(button.className);
+  };
+  const preferIndividuals = () => {
+    if (nativeViewer || !document.getElementById("smt-engine-canvas")) return;
+    const button = individualButton();
+    if (!button || !groupedButton()) return;
+    nativeViewer = true;
+    if (!individualMode()) clickSynthetic(button);
+  };
+  const nativeRefs = (row) => {
+    if (!row || row.querySelector("canvas, table") || !row.closest("tbody")) return [];
+    const cells = Array.from(row.children);
+    if (cells.some((cell) => cell.tagName !== "TD")) return [];
+    const names = [];
+    if (individualMode() && cells.length === 7) {
+      const name = cells[1].textContent.trim();
+      if (known.has(name)) names.push(name);
+    } else if (!individualMode() && cells.length === 8) {
+      // Only accept a grouped row when its complete per-side ref list is
+      // actually visible. Never guess hidden placements from a truncated chip.
+      for (const cell of cells.slice(1, 3)) {
+        const first = cell.firstElementChild;
+        const count = cell.textContent.match(/(\d+)\s*个器件/);
+        const side = [];
+        addTokens(first ? first.textContent : cell.textContent, side);
+        if (count && Number(count[1]) !== side.length) return [];
+        side.forEach((name) => { if (!names.includes(name)) names.push(name); });
+      }
+    }
+    return names;
+  };
+  const reportNative = (names) => {
+    if (!names.length || names.length > MAX_DESIGNATORS) return;
+    lastSelection = names.join("\u0000");
+    window.parent.postMessage({ type: "partnest:bom-selection", token: config.token, designators: names }, targetOrigin);
+  };
+  const dismissNative = () => window.parent.postMessage({ type: "partnest:bom-dismiss", token: config.token }, targetOrigin);
   const onInteract = (event) => {
     if (synthetic) return;
+    const target = event.target;
+    if (nativeViewer) {
+      window.clearTimeout(nativeTimer);
+      if (!target || !target.closest || target.closest("input,button,select,textarea")) return;
+      if (target.closest("#smt-engine-canvas") && individualMode()) {
+        // Only sample the native inline selection after a canvas click, not
+        // hover/DOM updates. Current releases settle selection asynchronously.
+        dismissNative();
+        nativeTimer = window.setTimeout(() => {
+          const refs = [];
+          document.querySelectorAll("tbody tr[style]").forEach((row) => {
+            if (row.style.backgroundColor !== "rgb(230, 247, 255)") return;
+            nativeRefs(row).forEach((name) => { if (!refs.includes(name)) refs.push(name); });
+          });
+          reportNative(refs);
+        }, 380);
+        return;
+      }
+      const row = target.closest("tr");
+      if (row) {
+        const names = nativeRefs(row);
+        if (names.length) reportNative(names); else dismissNative();
+      }
+      return;
+    }
     interacted = true;
-    schedule(event.target);
+    schedule(target);
   };
 
   /* 宿主选中器件后，驱动查看器自己的那一行，让 3D 高亮对应元件。 */
@@ -127,6 +201,10 @@
     let found = null;
     document.querySelectorAll("tr").forEach((row) => {
       if (found) return;
+      if (nativeViewer) {
+        if (nativeRefs(row).some((name) => set.has(name))) found = { row, cell: row.children[1] };
+        return;
+      }
       Array.prototype.forEach.call(row.children, (cell) => {
         if (found) return;
         if (cellTokens(cell).some((token) => set.has(token))) found = { row, cell };
@@ -236,10 +314,11 @@
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") window.parent.postMessage({ type: "partnest:bom-dismiss", token: config.token }, targetOrigin);
   });
+  preferIndividuals();
   document.addEventListener("click", onInteract, true);
   document.addEventListener("change", onInteract, true);
   if (typeof MutationObserver === "function") {
-    const observer = new MutationObserver(() => schedule(null));
-    observer.observe(document.documentElement || document, { subtree: true, attributes: true, attributeFilter: ["class", "aria-selected", "data-selected", "data-state", "data-active", "data-designator"] });
+    const observer = new MutationObserver(() => { preferIndividuals(); if (!nativeViewer) schedule(null); });
+    observer.observe(document.documentElement || document, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "aria-selected", "data-selected", "data-state", "data-active", "data-designator"] });
   }
 }(window, document));
