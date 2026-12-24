@@ -22,9 +22,18 @@ pnpm dev            # 等价于 pnpm --filter @partnest/desktop tauri dev
 .\scripts\verify.ps1
 ```
 
-依次执行 `pnpm test`、`pnpm build`、`cargo test`、`cargo clippy --all-targets -- -D warnings`、
-`cargo fmt --check`、`tsc --noEmit`、`pnpm --filter @partnest/desktop tauri build` 和 `git diff --check`。
-验证使用 `tauri build --no-bundle -- --locked` 构建本地 EXE，不调用安装包工具。
+完整验证执行前端/领域测试与类型检查、Rust 测试、Clippy、格式检查、
+`tauri build --no-bundle -- --locked` 和 `git diff --check`。完整验证的 Vite 构建只在 Tauri 的
+beforeBuildCommand 中运行一次。仍会实际构建本地 EXE，不调用安装包工具。
+
+日常修改时可以用：
+
+```powershell
+pnpm --filter @partnest/desktop dev   # 仅前端开发，不能直接调用本地 Tauri IPC
+.\scripts\verify.ps1 -Quick          # 前端测试/构建、Rust Clippy/类型与格式检查
+```
+
+快速验证不运行 Rust 集成测试、不链接 release EXE；正式发布前仍需完整验证。
 
 Rust 相关命令在 `call VsDevCmd.bat -arch=x64 && set CC= && set CXX=` 的子进程中运行。全局设置了带空格的
 `CC`（例如 `C:\Program Files\...\cl.exe`）时，`libsqlite3-sys` 的构建脚本会以
@@ -44,6 +53,26 @@ Rust 构建使用 `--locked`。任何检查失败时以非零状态退出，不�
 产物：`dist/releases/v<版本>/PartNest-<版本>-windows-x64.exe`。脚本检查 EXE 的 x64 PE 标识并输出 SHA256。
 这是本地 EXE，不创建安装包、不提交代码、不创建 Git 标签，也不上传远端 Release。运行需要 Windows WebView2 Runtime。
 首次安装依赖可能需要联网。构建期间的编译器环境调整只作用于构建进程。
+
+## 控制编译缓存
+
+- Cargo 的 `target/debug`、`target/release` 是不同编译配置的缓存；`deps` 保存编译后的依赖，
+  `build` 保存构建脚本与原生库产物，`incremental` 用于开发增量编译。第一次构建或升级工具链、
+  改变依赖/特性/编译配置会重新编译。普通编辑 TypeScript 不需要重新编译 Rust。
+- 本项目只构建桌面 Rust 库，不再额外链接移动端/FFI 所需的动态库和完整静态库；dev/test 保留
+  应用源码行号、禁用依赖调试符号，仍保留增量编译。不改正式 release 的体积优化配置。
+  需要调试变量和依赖时可临时恢复 Cargo debug profile（会触发对应配置重新编译）。
+- 验证/发布脚本读取 Cargo 的实际 `target_directory` 并使用同一绝对路径，不强行把发布缓存放回
+  项目目录。若需要迁到容量更大的盘，可在同一 PowerShell 会话开始时设置独立的绝对路径，例如
+  `$env:CARGO_TARGET_DIR = 'D:\BuildCache\PartNest'`；开发、验证、发布都沿用它。不要让无关项目共用
+  该目录，也不要每次改变路径。工具链、架构及 Cargo.lock 尽量稳定。
+- 磁盘不足时先查看 `cargo metadata --no-deps --format-version 1 --manifest-path apps/desktop/src-tauri/Cargo.toml`
+  返回的 `target_directory`（从应用目录执行时按该目录解析相对配置）。确认该路径仅用于 PartNest、停止构建后，
+  可预览 `cargo clean --dry-run --release --manifest-path apps/desktop/src-tauri/Cargo.toml`，
+  再按需去掉 `--dry-run` 清理不常用的 release 配置；以后发布时将重建。普通开发不建议反复
+  `cargo clean` 或删除 Cargo 全局 registry/store。旧配置的历史产物不会因 profile 修改自动全部删除。
+  编译缓存与应用运行时 SQLite 数据、项目资料、`interactive-bom-cache` 是不同目录，不应混淆。
+- 若以后添加 CI，依赖下载和构建缓存应按工具链、目标平台、Cargo.lock、编译 profile 区分；当前仓库没有 CI。
 
 ## 项目资料与备份
 

@@ -33,7 +33,7 @@ try {
     if (-not $vsDevCmdPath -and -not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
         throw "未找到 MSVC C++ 工具链。请安装 Visual Studio Build Tools 的 C++ 桌面开发组件。"
     }
-    $env:CARGO_TARGET_DIR = Join-Path $repoRoot "apps/desktop/src-tauri/target"
+    $env:CARGO_TARGET_DIR = Get-PnTargetDirectory $repoRoot
     Invoke-PnCommand "pnpm install --frozen-lockfile"
     # 验证脚本包括前后端测试、类型检查、Clippy、格式检查与 release 构建。
     & (Join-Path $PSScriptRoot "verify.ps1")

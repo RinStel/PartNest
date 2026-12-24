@@ -5,7 +5,8 @@ edition = "2021"
 
 [lib]
 name = "partnest_desktop_lib"
-crate-type = ["lib", "cdylib", "staticlib"]
+# 桌面 EXE 与集成测试只链接 Rust 库；移动端/FFI 才需要 cdylib、staticlib。
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -26,6 +27,14 @@ tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2.7.0"
 uuid = { version = "1.24.1", features = ["v4", "v7"] }
 windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
+
+# 开发/测试保留增量编译和应用源码行号，不为庞大依赖生成完整调试信息。
+[profile.dev]
+debug = "line-tables-only"
+incremental = true
+
+[profile.dev.package."*"]
+debug = false
 
 # 发布构建：收敛为单一代码生成单元并开启薄 LTO，兼顾体积与速度；
 # 同时去除调试符号，避免随安装包泄露源码路径。不改变 panic 行为，

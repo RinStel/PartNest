@@ -1,4 +1,4 @@
-# MSVC 构建环境引导，供 scripts/verify.ps1 与 scripts/build_release.ps1 共用。
+﻿# MSVC 构建环境引导，供 scripts/verify.ps1 与 scripts/build_release.ps1 共用。
 #
 # Windows 上 cc-rs 会直接使用 CC/CXX 环境变量。全局设置了带空格的 CC（例如
 # "C:\Program Files\...\cl.exe"）时，libsqlite3-sys 的构建脚本会以
@@ -80,5 +80,23 @@ function Invoke-PnCommand {
     if ($LASTEXITCODE -ne 0) {
         $detail = if ($FailureMessage) { $FailureMessage } else { "命令执行失败" }
         throw "{0}（退出码 $LASTEXITCODE）：$CommandLine" -f $detail
+    }
+}
+
+# 以 desktop crate 为基准解析 Cargo 的 target_directory（包括用户配置）。
+# 统一为绝对路径，避免从仓库根目录/应用目录启动时产生额外缓存。
+function Get-PnTargetDirectory {
+    param([Parameter(Mandatory = $true)][string]$RepoRoot)
+
+    Push-Location (Join-Path $RepoRoot "apps/desktop/src-tauri")
+    try {
+        $json = & cargo metadata --locked --no-deps --format-version 1
+        if ($LASTEXITCODE -ne 0) { throw "无法读取 Cargo 构建目标目录。" }
+        $metadata = $json | Out-String | ConvertFrom-Json
+        if ([string]::IsNullOrWhiteSpace($metadata.target_directory)) { throw "Cargo 未返回构建目标目录。" }
+        return $metadata.target_directory
+    }
+    finally {
+        Pop-Location
     }
 }
