@@ -91,6 +91,7 @@ function AppShellContent(): JSX.Element {
       data-nav={navigationExpanded ? "expanded" : "collapsed"}
     >
       <aside className="pn-shell__sidebar">
+        <a className="pn-skip" href="#workspace">跳到工作区</a>
         <div className="pn-shell__brand">
           {navigationExpanded ? <>
             <BrandMark />
@@ -99,7 +100,9 @@ function AppShellContent(): JSX.Element {
           </> : <button className="pn-shell__brand-mark-button" type="button" aria-label="展开导航" title="展开导航" onClick={() => setNavigationExpanded(true)}><BrandMark /></button>}
         </div>
         <nav aria-label="主导航" className="pn-shell__nav">
-          {primaryRoutes.map((candidate) => (
+          {(["物料", "装配", "应用"] as const).map(title => <div className="pn-nav-group" key={title}>
+            <span className="pn-nav-group__label">{title}</span>
+            {primaryRoutes.filter(route => route.group === title).map((candidate) => (
             <NavLink
               key={candidate.id}
               to={candidate.path}
@@ -111,10 +114,11 @@ function AppShellContent(): JSX.Element {
               <Icon name={candidate.icon} size={16} />
               <span className="pn-shell__nav-label">{candidate.label}</span>
             </NavLink>
-          ))}
+            ))}
+          </div>)}
         </nav>
       </aside>
-      <main className="pn-shell__main">
+      <main className="pn-shell__main" id="workspace" tabIndex={-1}>
         <PageToolbar title={route?.title ?? "PartNest"} actions={actions} />
         <div className="pn-shell__content"><Outlet /></div>
       </main>

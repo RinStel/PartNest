@@ -1,4 +1,4 @@
-import type { MouseEvent } from "react";
+import { useState, type MouseEvent } from "react";
 import type { BomGroup, BomSide } from "../../app/tauri";
 
 export type ComponentTrayProps = {
@@ -39,6 +39,11 @@ function sideLabel(group: BomGroup) {
 }
 
 export function ComponentTray({ groups, side, activeComponentKey, widths, onResizeStart, onResizeKey, onSelectDesignators, collapsed, onToggle }: ComponentTrayProps) {
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
+  const visible = needle ? groups.filter(group =>
+    [group.name, group.value, group.package, group.mpn, group.lcsc_code, ...group.designators]
+      .some(field => field?.toLowerCase().includes(needle))) : groups;
   const resizeButton = (column: string, label: string) => <button
     type="button"
     role="separator"
@@ -59,6 +64,7 @@ export function ComponentTray({ groups, side, activeComponentKey, widths, onResi
   return <section className="component-tray" aria-label="器件列表" data-collapsed={collapsed ? "true" : "false"}>
     <header className="component-tray__header">
       <h3>器件列表</h3>
+      {!collapsed && <input type="search" className="pn-control tray-search" aria-label="筛选 BOM 器件" placeholder="查找位号、器件或封装" value={query} onChange={e => setQuery(e.target.value)} />}
       <button type="button" className="pn-button pn-button--ghost" aria-expanded={!collapsed} aria-label={collapsed ? "展开器件列表" : "收起器件列表"} onClick={onToggle}>{collapsed ? "展开" : "收起"}</button>
     </header>
     {!collapsed && <div className="component-tray__table" role="table" aria-label="BOM 器件" data-scroll-container="true">
@@ -67,7 +73,7 @@ export function ComponentTray({ groups, side, activeComponentKey, widths, onResi
           {label} {resizeButton(column, label)}
         </div>)}
       </div>
-      {groups.map((group) => {
+      {visible.map((group) => {
         const designators = rowDesignators(group, side);
         const selectable = designators.length > 0;
         return <div className="component-tray__row" role="row" key={group.component_key} data-testid={`tray-row-${group.component_key}`} data-active={group.component_key === activeComponentKey ? "true" : "false"} data-selectable={selectable ? "true" : "false"} tabIndex={selectable ? 0 : undefined} aria-label={selectable ? `${group.name || group.value}，选择 ${designators.join(", ")}` : undefined} onClick={() => selectable && onSelectDesignators(designators)} onKeyDown={(event) => { if (selectable && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); onSelectDesignators(designators); } }}>
@@ -77,7 +83,7 @@ export function ComponentTray({ groups, side, activeComponentKey, widths, onResi
           <div className="component-tray__cell" role="cell" style={{ width: widths.side }}>{sideLabel(group)}</div>
         </div>;
       })}
-      {!groups.length && <p className="component-tray__empty">暂无器件</p>}
+      {!visible.length && <p className="component-tray__empty">{needle ? "没有匹配的器件" : "暂无器件"}</p>}
     </div>}
   </section>;
 }
