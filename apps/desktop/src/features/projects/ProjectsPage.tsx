@@ -136,7 +136,7 @@ export function ProjectsPage({ api, pickFile, navigate }: { api?: ProjectImportA
     {state.status === "needsMapping" && <FieldMappingDialog headers={state.headers} mapping={state.mapping} onChange={state.setMapping} onConfirm={() => void state.submitMapping()} onCancel={state.cancelMapping} />}
     {state.bom && <>
       {state.project && <header className="project-header">
-        <div><p className="project-header__eyebrow">项目</p><h2>{loadedName}</h2></div>
+        <div><p className="project-header__eyebrow">项目</p><h2>{loadedName}</h2>{loaded?.kind === "interactive" && <small>打开焊接工作台，点击 BOM 元件可查看盒位和取料。</small>}</div>
         <div className="project-header__actions">
           <button className="pn-button pn-button--primary" type="button" disabled={busy || state.status === "loading" || state.status === "needsMapping"} onClick={openLoadedProject}>{loaded?.active ? "继续焊接" : "打开焊接工作台"}</button>
           {loaded && missingSource(loaded) && <button className="pn-button pn-button--secondary" type="button" disabled={state.status === "loading" || state.status === "needsMapping"} onClick={() => setImporting({ project: { id: loaded.id, name: loaded.name }, source: missingSource(loaded)! })}>补充导入</button>}

@@ -7,5 +7,5 @@ import { type RefObject } from "react";
  * and every selection is re-checked host-side against the session token.
  */
 export function BomFrame({ src, frameRef, onLoad }: { src: string; frameRef: RefObject<HTMLIFrameElement>; onLoad?: () => void }) {
-  return <iframe ref={frameRef} src={src} onLoad={onLoad} sandbox="allow-scripts allow-same-origin" title="交互式 BOM" />;
+  return <iframe ref={frameRef} src={src} referrerPolicy="no-referrer" onLoad={onLoad} sandbox="allow-scripts allow-same-origin" title="交互式 BOM" />;
 }

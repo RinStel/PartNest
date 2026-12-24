@@ -23,6 +23,10 @@ use uuid::Uuid;
 
 pub use super::bridge::SelectionError;
 
+// Render-only prefix, before any bytes supplied by the imported document. The
+// source asset/hash stays byte-for-byte original. Only inline/blob resources
+// needed by a self-contained export are permitted; no network or IPC fetch.
+const SECURITY_PREFIX: &[u8] = include_bytes!("../../resources/bom-security-prefix.html");
 const BRIDGE_JS: &str = include_str!("../../resources/bridge-v1.js");
 const BRIDGE_MARKER: &[u8] = b"\n<!-- partnest bridge-v1 -->";
 const COMPANION_START: &[u8] =
@@ -541,12 +545,18 @@ impl<'db> InteractiveBomCache<'db> {
             .windows(BRIDGE_MARKER.len())
             .rposition(|window| window == BRIDGE_MARKER)
             .ok_or_else(|| CacheError::TamperedCache("bridge marker missing".into()))?;
-        let source = cached[..marker_index].to_vec();
-        if hex::encode(Sha256::digest(&source)) != record.sha256 {
+        let raw = &cached[..marker_index];
+        let source = raw.strip_prefix(SECURITY_PREFIX).unwrap_or(raw);
+        let source = if hex::encode(Sha256::digest(source)) == record.sha256 {
+            source.to_vec()
+        } else if source.len() != raw.len() && hex::encode(Sha256::digest(raw)) == record.sha256 {
+            // A legacy export may itself start with the same header.
+            raw.to_vec()
+        } else {
             return Err(CacheError::TamperedCache(
                 "cached source hash mismatch".into(),
             ));
-        }
+        };
         let companion = read_cached_companion(&cached[marker_index..])?;
         // Upgrade old installations only after checking the old source and snapshot.
         let parsed = parse_interactive_html_text_with_companion(
@@ -869,6 +879,7 @@ fn build_cached_html(
     .replace('>', "\\u003e")
     .replace('&', "\\u0026");
     let mut cached = Vec::with_capacity(source.len() + BRIDGE_JS.len() + bootstrap.len() + 256);
+    cached.extend_from_slice(SECURITY_PREFIX);
     cached.extend_from_slice(source);
     cached.extend_from_slice(b"\n<!-- partnest bridge-v1 -->\n<script data-partnest-bridge=\"bridge-v1\">window.__PARTNEST_BOM_BRIDGE_V1__=");
     cached.extend_from_slice(bootstrap.as_bytes());

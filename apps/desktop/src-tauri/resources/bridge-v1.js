@@ -27,7 +27,7 @@
   /* Only whole class tokens count as "selected": a substring match would turn
      `deselected`, `unselected`, or `highlighted` into a selection. */
   const SELECTED_SELECTOR = [
-    ".selected", ".is-selected", ".active", ".is-active",
+    ".selected", ".is-selected", ".active", ".is-active", "tr.is-select", "tr.current-row",
     "[aria-selected='true']", "[data-selected='true']",
     "[data-state='selected']", "[data-active='true']", "[data-highlight='true']",
   ].join(",");
@@ -47,6 +47,7 @@
     let depth = 0;
     while (node && depth < 6) {
       const marked = node.matches(SELECTED_SELECTOR);
+      if (node.querySelector("canvas, table, [role='table']")) break;
       collectNode(node, output, marked || node.matches("tr, [role='row'], g"));
       if (marked) {
         node.querySelectorAll("[data-designator], [data-refdes], [data-reference], [data-name]").forEach((child) => collectNode(child, output, false));
@@ -57,16 +58,26 @@
   };
 
   const collectMarked = (output) => {
-    document.querySelectorAll(SELECTED_SELECTOR).forEach((node) => collectNode(node, output, true));
+    document.querySelectorAll(SELECTED_SELECTOR).forEach((node) => {
+      if (!node.querySelector("canvas, table, [role='table']")) collectNode(node, output, true);
+    });
   };
 
   const emit = (target) => {
     const selected = [];
-    collectMarked(selected);
-    if (!selected.length && target) collectAncestors(target, selected);
+    // A clicked BOM row is stronger evidence than a stale selection left by
+    // the viewer. Never interpret a layout row containing the canvas as a part.
+    const row = target && target.closest && target.closest("tr, [role='row']");
+    const partRow = row && !row.querySelector("canvas, table, [role='table']");
+    if (partRow) {
+      row.querySelectorAll("td, [role='cell']").forEach((cell) => cellTokens(cell).forEach((token) => addTokens(token, selected)));
+      collectNode(row, selected, !selected.length);
+    }
+    if (!selected.length) collectMarked(selected);
+    if (!selected.length && target && !(target.closest && target.closest("canvas"))) collectAncestors(target, selected);
     if (!selected.length || selected.length > MAX_DESIGNATORS) return;
     const signature = selected.join("\u0000");
-    if (signature === lastSelection) return;
+    if (signature === lastSelection && !partRow && !(target && target.tagName === "CANVAS")) return;
     lastSelection = signature;
     window.parent.postMessage({ type: "partnest:bom-selection", token: config.token, designators: selected }, targetOrigin);
   };
@@ -220,57 +231,11 @@
     if (wanted.length && wanted.length <= MAX_DESIGNATORS) applyHighlight(wanted, side);
   });
 
-  /* PartNest 只把这块区域当作 3D 板子看：隐藏查看器自带的表头与元件表，让它
-     自己的弹性布局把画布撑满。用隐藏而非移除，搜索、行点击等原生行为仍可用。 */
-  const HIDDEN_FLAG = "partnestHiddenChrome";
-  const boardCanvas = () => {
-    const direct = document.getElementById("smt-engine-canvas");
-    if (direct) return direct;
-    let largest = null;
-    document.querySelectorAll("canvas").forEach((node) => {
-      const area = node.clientWidth * node.clientHeight;
-      if (area > 0 && (!largest || area > largest.clientWidth * largest.clientHeight)) largest = node;
-    });
-    return largest;
-  };
-
-  const hideChrome = () => {
-    const canvas = boardCanvas();
-    if (!canvas) return false;
-    const keep = new Set();
-    for (let node = canvas; node; node = node.parentElement) keep.add(node);
-    keep.add(document.body);
-    let changed = false;
-    keep.forEach((node) => {
-      const parent = node.parentElement;
-      if (!parent) return;
-      Array.prototype.forEach.call(parent.children, (sibling) => {
-        if (keep.has(sibling) || sibling.tagName === "SCRIPT" || sibling.tagName === "STYLE") return;
-        if (sibling.dataset[HIDDEN_FLAG] === "1") return;
-        sibling.style.setProperty("display", "none", "important");
-        sibling.dataset[HIDDEN_FLAG] = "1";
-        changed = true;
-      });
-    });
-    return changed;
-  };
-
-  let pruneTimer = 0;
-  const prune = () => {
-    if (!hideChrome()) return;
-    /* The engine sizes the WebGL viewport from its container on resize. */
-    if (typeof window.Event === "function") window.dispatchEvent(new window.Event("resize"));
-  };
-
-  prune();
-  if (typeof MutationObserver === "function" && typeof window.setTimeout === "function") {
-    const chromeObserver = new MutationObserver(() => {
-      window.clearTimeout(pruneTimer);
-      pruneTimer = window.setTimeout(prune, 120);
-    });
-    chromeObserver.observe(document.documentElement || document, { childList: true, subtree: true });
-  }
-
+  // Keep the export's own table, search, layer switch and board intact.
+  // Escape inside the isolated viewer does not bubble up to the host.
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") window.parent.postMessage({ type: "partnest:bom-dismiss", token: config.token }, targetOrigin);
+  });
   document.addEventListener("click", onInteract, true);
   document.addEventListener("change", onInteract, true);
   if (typeof MutationObserver === "function") {

@@ -69,7 +69,7 @@ describe("交互式 BOM bridge", () => {
     expect(await reportedDesignators(spy)).toEqual([["R2"]]);
   });
 
-  it("点击任意位置后上报被标记的那一行", async () => {
+  it("直接点到的元件行优先于查看器残留的选中样式", async () => {
     const { spy, doc } = loadBridge(`
       <table><tbody>
         <tr class="selected"><td data-designator="R1">R1</td></tr>
@@ -78,7 +78,7 @@ describe("交互式 BOM bridge", () => {
 
     doc.querySelectorAll("tr")[1].click();
 
-    expect(await reportedDesignators(spy)).toEqual([["R1"]]);
+    expect(await reportedDesignators(spy)).toEqual([["R2"]]);
   });
 
   it("超过上限的选择一律不发送", async () => {
@@ -100,7 +100,7 @@ describe("交互式 BOM bridge", () => {
     expect(await reportedDesignators(spy)).toEqual([["R1"]]);
   });
 
-  it("只保留画布：隐藏查看器自带的表格与表头", () => {
+  it("查看器自带的元件表、工具栏和画布均保持可用", () => {
     const { doc } = loadBridge(`
       <div class="header">视图 工具 导出</div>
       <table><tbody><tr>
@@ -109,8 +109,8 @@ describe("交互式 BOM bridge", () => {
       </tr></tbody></table>`, ["R1"]);
     const hidden = (selector: string) => (doc.querySelector(selector) as HTMLElement | null)?.style.display === "none";
 
-    expect(hidden(".header")).toBe(true);
-    expect(hidden(".left")).toBe(true);
+    expect(hidden(".header")).toBe(false);
+    expect(hidden(".left")).toBe(false);
 
     const canvas = doc.getElementById("smt-engine-canvas");
     expect(canvas).not.toBeNull();

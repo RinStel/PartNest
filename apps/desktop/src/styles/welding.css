@@ -59,21 +59,6 @@
   border: 1px solid var(--border);
 }
 
-.welding-canvas-controls { position: absolute; z-index: 2; top: .5rem; right: .5rem; display: flex; gap: .25rem; }
-/* 画布是浅色的，按钮必须自带深色文字，否则继承暗色主题的浅色文字看不见。 */
-.welding-canvas-controls .pn-button {
-  min-height: 26px;
-  padding: 0 .5rem;
-  color: #1f2329;
-  border: 1px solid #c9ced6;
-  background: #fff;
-  box-shadow: 0 1px 3px rgb(15 23 42 / 25%);
-  font-size: 12px;
-}
-.welding-canvas-controls .pn-button:hover:not(:disabled) { border-color: #8f98a5; background: #f0f2f5; }
-.welding-canvas-controls .pn-button:active:not(:disabled) { background: #e6e9ee; }
-.welding-canvas-controls .pn-button:disabled { opacity: .5; }
-
 .bom-canvas-light {
   background: #f6f7f8;
   border-color: var(--border);
@@ -221,4 +206,35 @@
   .welding-workspace:has(.welding-canvas-note) .welding-bom, .welding-canvas-note { min-height: 0; }
   .welding-workspace:has(.welding-canvas-note) .component-tray { grid-row: 3; }
   .welding-workspace:has(.welding-canvas-note) .welding-right { grid-row: 4; }
+}
+
+
+/* The imported viewer owns its entire board and part list. The one stock
+   card lives in the trusted app, without a modal backdrop over the viewer. */
+.welding-workspace[data-layout="interactive"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+[data-layout="interactive"] .welding-right { grid-area: 2 / 1; display: flex; flex-flow: row wrap; align-items: center; overflow: visible; }
+[data-layout="interactive"] .welding-bom { grid-area: 3 / 1; border-radius: var(--radius); }
+[data-layout="interactive"] .component-tray { grid-area: 4 / 1; max-height: 25vh; }
+[data-layout="interactive"] .component-tray__table { max-height: calc(25vh - 2.75rem); }
+.welding-view-actions { display: flex; flex-wrap: wrap; gap: .3rem; margin-left: auto; }
+.welding-selection-hint { color: var(--text-muted); font-size: 12px; }
+.welding-selection-hint p { margin: 0; }
+[data-layout="interactive"] .welding-selection-hint { order: -1; margin-right: .25rem; }
+.stock-float {
+  position: absolute; z-index: 2; right: .6rem; bottom: .6rem;
+  display: grid; align-content: start; gap: .45rem;
+  width: min(21rem, calc(100% - 1.2rem)); max-height: calc(100% - 1.2rem); overflow: auto;
+  box-sizing: border-box; padding: .55rem; border: 1px solid var(--accent);
+  border-radius: var(--radius); background: var(--bg-panel); color: var(--text);
+  box-shadow: 0 5px 22px rgb(0 0 0 / 28%); overscroll-behavior: contain;
+}
+.stock-float__header { position: sticky; z-index: 1; top: -.55rem; display: flex; align-items: center; justify-content: space-between; gap: .5rem; background: var(--bg-panel); font-size: 14px; }
+.stock-float .take-panel { border: 0; padding: 0; }
+.stock-float .welding-selection { overflow-wrap: anywhere; }
+@media (max-width: 900px) {
+  .welding-workspace[data-layout="interactive"] { grid-template-rows: auto auto minmax(32rem, 70vh) auto; }
+  .stock-float { max-height: 58%; }
 }

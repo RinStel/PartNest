@@ -157,13 +157,14 @@ describe("WeldingPage", () => {
     expect(screen.getByTitle("交互式 BOM")).toBeInTheDocument();
   });
 
-  it("keeps the light BOM canvas inside the dark 65/35 workspace", async () => {
+  it("shows the full interactive viewer with no stock card before selection", async () => {
     const api = makeApi();
     render(<WeldingPage api={api} />);
     const frame = await screen.findByTitle("交互式 BOM");
     expect(frame).toHaveAttribute("sandbox", "allow-scripts allow-same-origin");
     expect(frame.closest("[data-bom-canvas]")).toHaveClass("bom-canvas-light");
-    expect(screen.getByTestId("welding-layout")).toHaveAttribute("data-split", "65-35");
+    expect(screen.getByTestId("welding-layout")).toHaveAttribute("data-layout", "interactive");
+    expect(screen.queryByRole("dialog", { name: "元件库存" })).not.toBeInTheDocument();
   });
 
   it("shows the project context and side progress summary", async () => {
@@ -184,6 +185,7 @@ describe("WeldingPage", () => {
     render(<WeldingPage api={api} />);
     await screen.findByTitle("交互式 BOM");
     expect(screen.getByRole("region", { name: "器件列表" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "展开器件列表" }));
     expect(screen.getByText("1k")).toBeInTheDocument();
     selectInBom(["R1", "R2"]);
     await screen.findByText("当前选择：R1, R2");
@@ -243,6 +245,7 @@ describe("WeldingPage", () => {
     const api = makeApi();
     render(<WeldingPage api={api} />);
     const frame = await screen.findByTitle("交互式 BOM");
+    fireEvent.click(screen.getByRole("button", { name: "展开器件列表" }));
     const trayRow = screen.getByTestId("tray-row-C1");
     expect(screen.getByRole("table", { name: "BOM 器件" })).toHaveAttribute("data-scroll-container", "true");
     expect(trayRow.tagName).toBe("DIV");
@@ -269,6 +272,38 @@ describe("WeldingPage", () => {
     selectInBom(["R1"]);
     fireEvent.click(await screen.findByRole("button", { name: /确认取用/ }));
     await waitFor(() => expect(api.confirmTake).toHaveBeenCalledWith(expect.objectContaining({ designators: ["R1"], bom_quantity: 1 })));
+  });
+
+  it("closes, reopens and updates the stock card without remounting the board or taking stock", async () => {
+    const api = makeApi({ resolveBomSelection: vi.fn(async (_token, designators) => ({ session_id: "session-1", component_key: "C1", side: "top" as const, designators })) });
+    render(<WeldingPage api={api} />);
+    const frame = await screen.findByTitle("交互式 BOM");
+    selectInBom(["R1"]);
+    const card = await screen.findByRole("dialog", { name: "元件库存" });
+    expect(within(card).getByText("1/A0")).toBeVisible();
+    expect(within(card).getByText("立创编号匹配")).toBeVisible();
+    fireEvent.keyDown(within(card).getByRole("button", { name: "关闭库存浮窗" }), { key: "Escape" });
+    expect(card).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "元件库存" }));
+    expect(await screen.findByText("当前选择：R1")).toBeVisible();
+    selectInBom(["R2"]);
+    expect(await screen.findByText("当前选择：R2")).toBeVisible();
+    expect(screen.getByTitle("交互式 BOM")).toBe(frame);
+    expect(api.confirmTake).not.toHaveBeenCalled();
+  });
+
+  it("never offers the previous part while the next selection is pending or invalid", async () => {
+    let reject!: (error: Error) => void;
+    const api = makeApi({ resolveBomSelection: vi.fn().mockResolvedValueOnce({ session_id: "session-1", component_key: "C1", side: "top", designators: ["R1"] })
+      .mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; })) });
+    render(<WeldingPage api={api} />);
+    await screen.findByTitle("交互式 BOM"); selectInBom(["R1"]);
+    await screen.findByRole("button", { name: /确认取用/ });
+    selectInBom(["R9"]); await screen.findByText("正在查找所选位号…");
+    expect(screen.queryByRole("button", { name: /确认取用/ })).not.toBeInTheDocument();
+    reject(new Error("未知位号"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("未知位号");
+    expect(api.confirmTake).not.toHaveBeenCalled();
   });
 
   it("resolves a BOM selection without confirming or mutating stock", async () => {
@@ -326,7 +361,7 @@ describe("WeldingPage", () => {
     expect(screen.getByText("底层：待取用")).toBeInTheDocument();
   });
 
-  it("preserves edited input after insufficient stock failure", async () => {
+  it("blocks insufficient inventory before calling the backend without losing the edited quantity", async () => {
     const api = makeApi({ confirmTake: vi.fn().mockRejectedValue(new Error("库存不足")) });
     render(<WeldingPage api={api} />);
     await screen.findByTitle("交互式 BOM");
@@ -336,6 +371,7 @@ describe("WeldingPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "确认取用（−99）" }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("库存不足"));
     expect(input).toHaveValue(99);
+    expect(api.confirmTake).not.toHaveBeenCalled();
   });
 
   it("resets column widths after unmount and remount", async () => {
@@ -344,6 +380,7 @@ describe("WeldingPage", () => {
     await screen.findByTitle("交互式 BOM");
     selectInBom(["R1", "R2"]);
     await screen.findByText("R1, R2");
+    fireEvent.click(screen.getByRole("button", { name: "展开器件列表" }));
     const separator = screen.getByRole("separator", { name: "调整器件列宽" });
     expect(screen.getByTestId("component-column")).toHaveStyle({ width: "180px" });
     fireEvent.mouseDown(separator, { clientX: 100 });
@@ -358,6 +395,7 @@ describe("WeldingPage", () => {
     await screen.findByTitle("交互式 BOM");
     selectInBom(["R1", "R2"]);
     await screen.findByText("R1, R2");
+    fireEvent.click(screen.getByRole("button", { name: "展开器件列表" }));
     expect(screen.getByTestId("component-column")).toHaveStyle({ width: "180px" });
   });
 
@@ -385,7 +423,7 @@ describe("WeldingPage", () => {
 
   it("ignores a stale bridge response after a newer selection", async () => {
     const pending: Array<(selection: ResolvedBomSelection) => void> = [];
-    const api = makeApi({ resolveBomSelection: vi.fn((_token: string, designators: string[]) => new Promise<ResolvedBomSelection>((resolve) => pending.push(() => resolve({ session_id: "session-1", component_key: "C1", side: "top", designators })))) });
+    const api = makeApi({ resolveBomSelection: vi.fn((_token: string, designators: string[]) => new Promise<ResolvedBomSelection>((resolve) => pending.push(() => resolve({ session_id: "session-1", component_key: "C1", side: "top" as const, designators })))) });
     render(<WeldingPage api={api} />);
     await screen.findByTitle("交互式 BOM");
     selectInBom(["R1", "R2"]);
@@ -423,6 +461,7 @@ describe("WeldingPage", () => {
     const confirmTake = vi.fn();
     render(<WeldingPage api={makeApi({ restoreActiveWeldingSession: vi.fn().mockResolvedValue(mixed), resolveBomSelection, confirmTake })} />);
 
+    fireEvent.click(await screen.findByRole("button", { name: "展开器件列表" }));
     const topRow = await screen.findByTestId("tray-row-TOP");
     const bottomRow = screen.getByTestId("tray-row-BOT");
     expect(within(topRow).getByText("顶层")).toBeInTheDocument();
@@ -443,7 +482,8 @@ describe("WeldingPage", () => {
     const frame = await screen.findByTitle("交互式 BOM");
     const post = vi.spyOn((frame as HTMLIFrameElement).contentWindow as Window, "postMessage").mockImplementation(() => undefined);
 
-    selectInBom(["R1", "R2"]);
+    fireEvent.click(screen.getByRole("button", { name: "展开器件列表" }));
+    fireEvent.click(screen.getByTestId("tray-row-C1"));
 
     await waitFor(() => expect(post).toHaveBeenCalledWith(
       { type: "partnest:bom-highlight", token: "token-1", designators: ["R1", "R2"], side: "top" }, "*"));
@@ -512,6 +552,7 @@ describe("WeldingPage", () => {
     expect(api.confirmTake).not.toHaveBeenCalled();
 
     // 底层仍可取用，但必须重新选择位号。
+    fireEvent.click(screen.getByRole("button", { name: "展开器件列表" }));
     fireEvent.click(screen.getByTestId("tray-row-C1"));
     await waitFor(() => expect(api.resolveBomSelection).toHaveBeenLastCalledWith("token-1", ["R3"]));
   });
