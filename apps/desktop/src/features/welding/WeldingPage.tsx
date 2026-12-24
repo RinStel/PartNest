@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
 import { cachedBomUrl, desktopApi, errorMessage, normalizePart, type BomSide, type CachedBomSession, type ConfirmTakeInput, type DesktopApi, type Part, type ProjectSummary, type ResolvedBomSelection, type WeldingProgress } from "../../app/tauri";
-import { matchBomGroup, type InventoryPart } from "@partnest/domain";
+import { matchingInventory, matchGroup } from "../../app/bomMatching";
 import { ProjectChooser } from "./ProjectChooser";
 import { BomFrame } from "./BomFrame";
 import { ComponentTray } from "./ComponentTray";
@@ -63,28 +63,9 @@ export function WeldingPage({ api = desktopApi, navigate }: { api?: WeldingApi; 
   }, [api, retryNonce]);
 
   const selectedGroup = useMemo(() => selection && session?.normalized.groups.find((group) => group.component_key === selection.component_key) || null, [selection, session]);
-  const authoritativeMatch = useMemo(() => {
-    if (!selectedGroup) return { kind: "none" as const };
-    const inventory: InventoryPart[] = parts.map((part) => ({
-      id: part.id,
-      name: part.name,
-      package: part.package ?? "",
-      mpn: part.mpn ?? "",
-      lcscCode: part.lcsc_code ?? "",
-      value: part.name,
-    }));
-    return matchBomGroup({
-      componentKey: selectedGroup.component_key,
-      name: selectedGroup.name,
-      value: selectedGroup.value,
-      package: selectedGroup.package,
-      manufacturer: selectedGroup.manufacturer,
-      mpn: selectedGroup.mpn,
-      lcscCode: selectedGroup.lcsc_code,
-      placements: [],
-      extraFields: selectedGroup.extra_fields,
-    }, inventory);
-  }, [parts, selectedGroup]);
+  const authoritativeMatch = useMemo(() => selectedGroup
+    ? matchGroup(selectedGroup, matchingInventory(parts))
+    : { kind: "none" as const }, [parts, selectedGroup]);
   const selectedPart = useMemo(() => {
     if (!selectedGroup) return null;
     if (selectedPartId) return parts.find((part) => part.id === selectedPartId) ?? null;

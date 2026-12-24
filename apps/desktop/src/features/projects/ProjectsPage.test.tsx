@@ -150,13 +150,15 @@ describe("ProjectsPage", () => {
     const importProject = vi.fn().mockResolvedValue(imported());
     const listProjects = vi.fn().mockResolvedValue([project]);
     const navigate = vi.fn();
-    renderPage(<ProjectsPage api={api({ importProject, listProjects })} pickFile={vi.fn().mockResolvedValue("C:/boms/board.csv")} navigate={navigate} />);
+    const listParts = vi.fn().mockResolvedValue([part()]);
+    renderPage(<ProjectsPage api={api({ importProject, listProjects, listParts })} pickFile={vi.fn().mockResolvedValue("C:/boms/board.csv")} navigate={navigate} />);
 
     await importFile("C:/boms/board.csv", "tabular");
 
     await waitFor(() => expect(importProject).toHaveBeenCalledWith({ source_path: "C:/boms/board.csv" }));
     expect(await screen.findByRole("heading", { name: "缺料分析" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "板 A" })).toBeInTheDocument();
+    expect(listParts).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "打开焊接工作台" })).toBeEnabled();
   });
 
@@ -322,7 +324,7 @@ describe("ProjectsPage", () => {
 
     await importFiles({ interactive: "board.html", tabular: "parts.csv" });
 
-    await waitFor(() => expect(previewInteractiveBom).toHaveBeenLastCalledWith("board.html", "parts.csv"));
+    expect(previewInteractiveBom).not.toHaveBeenCalled();
     await waitFor(() => expect(importProject).toHaveBeenLastCalledWith({ source_path: "board.html", companion_path: "parts.csv" }));
   });
 
@@ -422,7 +424,8 @@ describe("ProjectsPage", () => {
 
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "字段映射" })).not.toBeInTheDocument());
     expect(screen.getByRole("heading", { name: "缺料分析" })).toBeInTheDocument();
-    expect(screen.getByTitle("old.csv")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "board" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "打开焊接工作台" })).toBeEnabled();
   });
 
   it("returns to the empty workspace after cancelling the first mapping", async () => {

@@ -1,8 +1,8 @@
-@import "./styles/operations.css";
+
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-:root { font-family: system-ui, sans-serif; color: var(--text); background: var(--bg-app); }
+:root { font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif; color: var(--text); background: var(--bg-app); }
 body { margin: 0; min-width: 0; color: var(--text); background: var(--bg-app); font-size: 13px; }

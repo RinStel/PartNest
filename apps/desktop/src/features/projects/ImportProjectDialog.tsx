@@ -10,8 +10,8 @@ const extensions: Record<ProjectImportSource, string[]> = {
 };
 
 const sources: { value: ProjectImportSource; label: string; hint: string }[] = [
-  { value: "interactive", label: "可交互式 BOM（HTML）", hint: "EasyEDA 导出的 HTML，带 3D 板位与顶/底层信息" },
-  { value: "tabular", label: "普通 BOM 表（CSV / XLS / XLSX）", hint: "器件清单表格，按列解析位号与数量；与交互式一起选择时作为它的配套表格" },
+  { value: "interactive", label: "可交互式 BOM（HTML）", hint: "查看电路板并按位号选择器件。" },
+  { value: "tabular", label: "普通 BOM 表（CSV / XLS / XLSX）", hint: "导入位号和数量，也可与 HTML 配套使用。" },
 ];
 
 const fileName = (path: string): string => path.split(/[\\/]/).pop() ?? path;
@@ -61,6 +61,7 @@ export function ImportProjectDialog({ supplement, pickFile, onCancel, onConfirm 
 
   return <Dialog open title={supplement ? "补充导入" : "导入项目"} onRequestClose={onCancel}>
     <div className="project-import-form">
+      {!supplement && <p className="project-import-note">任选一种文件，或同时导入两种。缺少的文件可稍后补充。</p>}
       {supplement && <p className="project-import-note">为项目「{supplement.projectName}」补充缺失的来源；另一种来源保持不变。</p>}
       {options.map((entry) => {
         const path = files[entry.value];

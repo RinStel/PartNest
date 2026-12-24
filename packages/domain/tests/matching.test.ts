@@ -26,7 +26,7 @@ const part = (overrides: Partial<InventoryPart> = {}): InventoryPart => ({
 
 describe("matchBomGroup", () => {
   test("prefers exact LCSC matching", () => {
-    expect(matchBomGroup(group({ lcscCode: " C1 " }), [part({ lcscCode: "C1", id: "lcsc" })])).toEqual({
+    expect(matchBomGroup(group({ lcscCode: " c1 " }), [part({ lcscCode: "C1", id: "lcsc" })])).toEqual({
       kind: "exact-lcsc",
       partId: "lcsc",
     });

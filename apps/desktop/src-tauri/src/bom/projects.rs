@@ -259,7 +259,10 @@ pub fn project_record(db: &Database, project_id: &str) -> Result<ProjectRecord, 
 }
 
 /// The row an import just wrote or refreshed, looked up by content hash.
-fn project_by_sha256(db: &Database, sha256: &str) -> Result<ProjectRecord, ProjectError> {
+pub(super) fn project_by_sha256(
+    db: &Database,
+    sha256: &str,
+) -> Result<ProjectRecord, ProjectError> {
     let mut statement = db
         .connection()
         .prepare("SELECT id, name, original_name, sha256, cache_name, kind, has_table, normalized_json FROM projects WHERE sha256 = ?1")?;

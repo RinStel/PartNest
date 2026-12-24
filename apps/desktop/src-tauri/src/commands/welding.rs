@@ -57,11 +57,10 @@ pub fn end_welding_session(
     runtime: State<'_, Mutex<InteractiveBomRuntime>>,
 ) -> Result<(), CommandError> {
     let database = database.lock().map_err(super::lock_error)?;
-    end_welding_session_service(&database, &session_id)?;
-    drop(database);
-    // The bridge token dies with the session, so a stale workspace frame cannot
-    // charge anything further.
     let runtime = runtime.lock().map_err(super::lock_error)?;
+    end_welding_session_service(&database, &session_id)?;
+    // Invalidate under the same database/runtime lock order as opening a session.
+    // A concurrent open must not have its newly published token revoked.
     runtime
         .invalidate_active_session()
         .map_err(|error| CommandError::Database(error.to_string()))

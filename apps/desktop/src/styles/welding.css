@@ -2,7 +2,7 @@
   box-sizing: border-box;
   display: grid;
   /* 固定高度让中间行吃掉剩余空间，否则整块只有内容高，下方留白。 */
-  height: calc(100vh - var(--toolbar-height) - 1.5rem);
+  height: 100%;
   min-width: 0;
   min-height: 0;
   grid-template-columns: minmax(0, 13fr) minmax(19rem, 7fr);
@@ -188,4 +188,37 @@
   .welding-bom { grid-row: 2; }
   .welding-right { grid-row: 3; }
   .component-tray { grid-row: 4; }
+}
+
+.tray-search { width: clamp(9rem, 20vw, 16rem); margin-left: auto; }
+.component-tray__header { padding: .3rem .6rem; }
+.component-tray__row:has([role="columnheader"]) { position: sticky; top: 0; z-index: 1; background: var(--bg-raised); }
+.welding-workspace__header, .take-panel, .component-tray, .welding-empty-state { border-radius: var(--radius); }
+@media (min-width: 901px) {
+  .welding-bom, .welding-bom iframe, .welding-canvas-note { min-height: 0; }
+}
+@media (max-width: 760px) {
+  .welding-workspace__header, .welding-workspace__actions { flex-wrap: wrap; }
+  .welding-workspace__file { max-width: 62vw; }
+  .tray-search { min-width: 0; max-width: 50%; }
+}
+
+/* HTML: canvas before the take panel. Tabular BOM: dedicate the canvas
+   column to the searchable list, not a noninteractive white rectangle. */
+.welding-bom:has(.welding-canvas-note) { background: var(--bg-panel); }
+@media (min-width: 901px) {
+  .pn-shell__content > section:has(> .welding-workspace) { height: 100%; }
+  .welding-bom { grid-area: 2 / 1; }
+  .welding-right { grid-area: 2 / 2; }
+  .welding-workspace:has(.welding-canvas-note) { grid-template-rows: auto auto minmax(0, 1fr); }
+  .welding-workspace:has(.welding-canvas-note) .welding-right { grid-row: 2 / 4; }
+  .welding-workspace:has(.welding-canvas-note) .component-tray { grid-area: 3 / 1; display: flex; flex-direction: column; align-self: start; width: 100%; min-height: 0; max-height: 100%; }
+  .welding-workspace:has(.welding-canvas-note) .component-tray__table { max-height: none; }
+  .welding-canvas-note { justify-items: start; place-content: center start; text-align: left; }
+}
+@media (max-width: 900px) {
+  .welding-workspace:has(.welding-canvas-note) { grid-template-rows: auto auto auto auto; }
+  .welding-workspace:has(.welding-canvas-note) .welding-bom, .welding-canvas-note { min-height: 0; }
+  .welding-workspace:has(.welding-canvas-note) .component-tray { grid-row: 3; }
+  .welding-workspace:has(.welding-canvas-note) .welding-right { grid-row: 4; }
 }

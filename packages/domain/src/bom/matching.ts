@@ -2,13 +2,14 @@ import type { BomGroup, InventoryPart, MatchResult } from "./types";
 
 const trim = (value: string): string => value.trim();
 const normalizeMpn = (value: string): string => trim(value).toLowerCase();
-const normalizeCandidate = (value: string): string => trim(value).toLowerCase();
+const normalizeCandidate = normalizeMpn;
+const normalizeLcsc = (value: string): string => trim(value).toUpperCase();
 
-export function matchBomGroup(group: BomGroup, inventory: InventoryPart[]): MatchResult {
-  const lcscCode = trim(group.lcscCode);
+export function matchBomGroup(group: Pick<BomGroup, "lcscCode" | "mpn" | "name" | "value" | "package">, inventory: InventoryPart[]): MatchResult {
+  const lcscCode = normalizeLcsc(group.lcscCode);
   if (lcscCode !== "") {
     const lcscMatches = inventory
-      .filter((part) => trim(part.lcscCode) === lcscCode)
+      .filter((part) => normalizeLcsc(part.lcscCode) === lcscCode)
       .map((part) => part.id);
     if (lcscMatches.length === 1) return { kind: "exact-lcsc", partId: lcscMatches[0] };
     return lcscMatches.length > 1 ? { kind: "candidate", partIds: lcscMatches } : { kind: "none" };

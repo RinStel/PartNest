@@ -22,9 +22,21 @@ pnpm dev            # 等价于 pnpm --filter @partnest/desktop tauri dev
 .\scripts\verify.ps1
 ```
 
-依次执行 `pnpm test`、`pnpm build`、`cargo test`、`cargo clippy --all-targets -- -D warnings`、
-`cargo fmt --check`、`tsc --noEmit`、`pnpm --filter @partnest/desktop tauri build` 和 `git diff --check`。
-验证使用 `tauri build --no-bundle -- --locked` 构建本地 EXE，不调用安装包工具。
+完整验证执行前端/领域测试与类型检查、Rust 测试、Clippy、格式检查、
+`tauri build --no-bundle -- --locked` 和 `git diff --check`。完整验证的 Vite 构建只在 Tauri 的
+beforeBuildCommand 中运行一次。仍会实际构建本地 EXE，不调用安装包工具。
+
+日常修改时可以用：
+
+```powershell
+pnpm --filter @partnest/desktop dev   # 仅前端开发，不能直接调用本地 Tauri IPC
+.\scripts\verify.ps1 -Quick          # 前端测试/构建、Rust Clippy/类型与格式检查
+```
+
+快速验证不运行 Rust 集成测试、不链接 release EXE；正式发布前仍需完整验证。
+Rust 的 13 组集成测试由一个 `integration` 测试目标组织，共享一次链接；原有测试文件、场景和断言保留。
+在已准备好 MSVC 环境的终端中，可按模块单独运行，例如
+`cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --test integration interactive_welding`。
 
 Rust 相关命令在 `call VsDevCmd.bat -arch=x64 && set CC= && set CXX=` 的子进程中运行。全局设置了带空格的
 `CC`（例如 `C:\Program Files\...\cl.exe`）时，`libsqlite3-sys` 的构建脚本会以
@@ -44,6 +56,26 @@ Rust 构建使用 `--locked`。任何检查失败时以非零状态退出，不�
 产物：`dist/releases/v<版本>/PartNest-<版本>-windows-x64.exe`。脚本检查 EXE 的 x64 PE 标识并输出 SHA256。
 这是本地 EXE，不创建安装包、不提交代码、不创建 Git 标签，也不上传远端 Release。运行需要 Windows WebView2 Runtime。
 首次安装依赖可能需要联网。构建期间的编译器环境调整只作用于构建进程。
+
+## 控制编译缓存
+
+- Cargo 的 `target/debug`、`target/release` 是不同编译配置的缓存；`deps` 保存编译后的依赖，
+  `build` 保存构建脚本与原生库产物，`incremental` 用于开发增量编译。第一次构建或升级工具链、
+  改变依赖/特性/编译配置会重新编译。普通编辑 TypeScript 不需要重新编译 Rust。
+- 本项目只构建桌面 Rust 库，不再额外链接移动端/FFI 所需的动态库和完整静态库；dev/test 保留
+  应用源码行号、禁用依赖调试符号，仍保留增量编译。不改正式 release 的体积优化配置。
+  需要调试变量和依赖时可临时恢复 Cargo debug profile（会触发对应配置重新编译）。
+- 验证/发布脚本读取 Cargo 的实际 `target_directory` 并使用同一绝对路径，不强行把发布缓存放回
+  项目目录。若需要迁到容量更大的盘，可在同一 PowerShell 会话开始时设置独立的绝对路径，例如
+  `$env:CARGO_TARGET_DIR = 'D:\BuildCache\PartNest'`；开发、验证、发布都沿用它。不要让无关项目共用
+  该目录，也不要每次改变路径。工具链、架构及 Cargo.lock 尽量稳定。
+- 磁盘不足时先查看 `cargo metadata --no-deps --format-version 1 --manifest-path apps/desktop/src-tauri/Cargo.toml`
+  返回的 `target_directory`（从应用目录执行时按该目录解析相对配置）。确认该路径仅用于 PartNest、停止构建后，
+  可预览 `cargo clean --dry-run --release --manifest-path apps/desktop/src-tauri/Cargo.toml`，
+  再按需去掉 `--dry-run` 清理不常用的 release 配置；以后发布时将重建。普通开发不建议反复
+  `cargo clean` 或删除 Cargo 全局 registry/store。旧配置的历史产物不会因 profile 修改自动全部删除。
+  编译缓存与应用运行时 SQLite 数据、项目资料、`interactive-bom-cache` 是不同目录，不应混淆。
+- 若以后添加 CI，依赖下载和构建缓存应按工具链、目标平台、Cargo.lock、编译 profile 区分；当前仓库没有 CI。
 
 ## 项目资料与备份
 
@@ -68,8 +100,9 @@ Rust 构建使用 `--locked`。任何检查失败时以非零状态退出，不�
 
 ## 项目与交互式 BOM 约定
 
-- 「项目」页的「导入项目」打开导入窗口，里面两种来源各占一格，可各选一个文件也可只选一个：「可交互式 BOM（HTML）」与「普通 BOM 表（CSV / XLS / XLSX）」。两个都选时表格就是交互式导出的配套表格，合并成一个项目；只选交互式则先建出缺表格的项目，只选表格则先建出没有画布的项目，缺的那一半之后用项目头的「补充导入」补上。文件选择器按各自那一格过滤扩展名，格式不符只提示并禁用「创建项目」；点「创建项目」之前不做任何解析与写入。一次导入 = 一个项目，确认后先只读分析（表格必要时补一次字段映射），解析成功立即把结果作为快照写入数据库成为项目；同一份内容仍只对应一个项目；没有活动焊接会话和取用记录时，重复导入可刷新它而不会产生重复项。
-- 导入本身不改变焊接会话。项目行的「打开焊接工作台」（或右击菜单里的同项）才把它变成活动会话：交互式项目从数据库资料生成桥接页面并渲染 iframe 画布，表格项目直接读数据库快照开启会话，没有画布，改在器件列表中按组选择位号。
+- 「项目」页的「导入项目」打开导入窗口，里面两种来源各占一格，可各选一个文件也可只选一个：「可交互式 BOM（HTML）」与「普通 BOM 表（CSV / XLS / XLSX）」。两个都选时表格就是交互式导出的配套表格，合并成一个项目；只选交互式则先建出缺表格的项目，只选表格则先建出没有画布的项目，缺的那一半之后用项目头的「补充导入」补上。文件选择器按各自那一格过滤扩展名，格式不符只提示并禁用「创建项目」；点「创建项目」之前不做任何解析与写入。一次导入 = 一个项目，确认后先只读分析（表格必要时补一次字段映射），解析成功立即把结果作为快照写入数据库成为项目；同一份内容仍只对应一个项目；没有活动焊接会话和取用记录时，重复导入可刷新它而不会产生重复项。同一 HTML 单独重导时保留此前已合并的配套表格；明确选择新表格才更新。
+- 缺料分析按器件匹配的实际库存共享余量，同一库存被多个组匹配时按 BOM 顺序分配可用库存，避免重复计算；未确认候选不预占库存。
+- 导入本身不改变焊接会话。项目行的「打开焊接工作台」（或右击菜单里的同项）才把它变成活动会话：交互式项目从数据库资料生成桥接页面并渲染 iframe 画布，表格项目直接读数据库快照开启会话，没有画布，改在器件列表中按组选择位号。切换项目前先验证并准备其画布，失败时保留原活动会话。
 - 点击左侧项目直接从数据库快照载入它的分析，原始文件被删除或移动后仍可打开；右击项目可重命名、打开焊接或删除。删除会连带移除缓存副本，但存在焊接会话记录的项目会被拒绝，以保证库存流水可追溯。
 - 交互式 BOM 的配套表格不限于 CSV：导入窗口里那一格「普通 BOM 表」接受 `.csv`、`.xls`、`.xlsx`（calamine 按文件内容识别工作簿格式）。配套表格的位号必须与交互式导出完全一致，否则解析阶段就会报错，避免把两块板的资料合成一个项目。
 - 只导入了一种来源的项目，之后可以用项目头的「补充导入」补上另一种：交互式导出补一张器件表格（表格与项目资产一起保存，重启后仍是合并结果），表格项目补一份交互式 HTML（就此获得 3D 画布，原表格继续提供器件数据）。补充导入会改写器件归属，所以该项目正在焊接、或已经记录过取用时会被拒绝（提示先退出/到库存流水撤销）；两种来源都齐了就不再提供该入口。

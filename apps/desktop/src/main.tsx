@@ -7,6 +7,7 @@ import "./styles/primitives.css";
 import "./styles/shell.css";
 import "./styles/inventory.css";
 import "./styles/welding.css";
+import "./styles/operations.css";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
