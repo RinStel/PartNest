@@ -1,6 +1,6 @@
 /* The page fills the viewport so the shell never scrolls: the project list and
    the analysis table own their scrolling. */
-.project-layout { display: grid; height: calc(100vh - var(--toolbar-height) - 1.5rem); min-width: 0; grid-template-columns: 15rem minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: .75rem; }
+.project-layout { display: grid; height: 100%; min-width: 0; grid-template-columns: clamp(11rem, 16vw, 15rem) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: .75rem; }
 .project-list { min-width: 0; min-height: 0; overflow-y: auto; border: 1px solid var(--border); background: var(--bg-panel); padding: .5rem; }
 .project-list h2 { margin: 0 0 .5rem; font-size: 13px; }
 .project-list > p { color: var(--text-muted); font-size: 12px; }
@@ -10,7 +10,7 @@
 .project-list__item strong { color: var(--text); font-weight: 500; }
 .project-list__item:hover { border-color: var(--border); background: var(--bg-raised); }
 .project-list__item[data-active] { border-color: var(--border); background: var(--bg-raised); }
-.project-list__item[data-current] { border-color: var(--accent); }
+.project-list__item[data-current] { border-color: transparent; border-left-color: var(--accent); background: var(--accent-soft); }
 .project-list__item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 .project-list__meta { display: flex; align-items: center; justify-content: space-between; gap: .35rem; }
 .project-toolbar__name { max-width: 14rem; overflow: hidden; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
@@ -31,7 +31,7 @@
 .project-context-menu button { border: 0; padding: .4rem .5rem; color: var(--text); background: transparent; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
 .project-context-menu button:hover { background: var(--bg-panel); }
 .project-context-menu button:last-child { color: var(--danger); }
-.project-import-form { display: grid; min-width: 24rem; gap: .625rem; }
+.project-import-form { display: grid; min-width: 0; gap: .625rem; }
 .project-import-source { display: grid; gap: .375rem; border: 1px solid var(--border); padding: .5rem .6rem; }
 .project-import-source[data-chosen] { border-color: var(--accent); background: var(--bg-raised); }
 .project-import-source__text { display: grid; gap: .1rem; }
@@ -41,7 +41,7 @@
 .project-import-file { display: flex; align-items: center; gap: .375rem; }
 .project-import-file__name { min-width: 0; flex: 1 1 auto; overflow: hidden; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .project-import-actions { display: flex; justify-content: flex-end; gap: .375rem; padding-top: .25rem; }
-.project-rename-form { display: grid; gap: .75rem; min-width: 20rem; }
+.project-rename-form { display: grid; gap: .75rem; min-width: 0; }
 .project-rename-form .pn-form-field { display: grid; grid-template-columns: 6rem minmax(0, 1fr); align-items: center; gap: .5rem; }
 .project-rename-form .pn-form-field__label { color: var(--text-muted); }
 .project-rename-actions { display: flex; justify-content: flex-end; gap: .375rem; }
@@ -75,4 +75,17 @@
   .bom-progress { overflow-x: auto; }
   .bom-progress span { flex: 0 0 auto; }
   .bom-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.project-list, .project-empty-state, .project-workspace, .project-import-source { border-radius: var(--radius); }
+.project-header, .project-header__actions { flex-wrap: wrap; }
+.project-list__item strong { overflow-wrap: anywhere; }
+.bom-summary { gap: 0; padding: .75rem; border-bottom: 1px solid var(--border); }
+.bom-summary > div { border: 0; border-left: 1px solid var(--border); padding: .15rem .75rem; background: transparent; }
+.bom-summary > div:first-child { border-left: 0; }
+@media (max-width: 760px) {
+  .project-layout { height: auto; grid-template-columns: minmax(0,1fr); grid-template-rows: auto auto; }
+  .project-list { max-height: 12rem; }
+  .project-empty-state { min-height: 12rem; padding: 1rem; }
+  .bom-analysis .pn-table-wrap { max-height: 60vh; }
 }

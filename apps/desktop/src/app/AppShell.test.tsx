@@ -163,10 +163,10 @@ describe("AppShell", () => {
     expect(screen.queryByRole("button", { name: "严格模式操作" })).not.toBeInTheDocument();
   });
 
-  it("keeps the page toolbar at the 40px contract", () => {
+  it("uses the shared desktop toolbar rather than overriding the height inline", () => {
     render(<App />);
     const toolbar = screen.getByRole("toolbar");
     expect(toolbar).toHaveClass("pn-toolbar");
-    expect(getComputedStyle(toolbar).getPropertyValue("--toolbar-height").trim()).toBe("40px");
+    expect(toolbar.style.getPropertyValue("--toolbar-height")).toBe("");
   });
 });

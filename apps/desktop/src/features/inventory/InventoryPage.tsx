@@ -5,6 +5,7 @@ import { DataTable, type DataColumn } from "../../components/ui/DataTable";
 import { Dialog } from "../../components/ui/Overlay";
 import { FormField } from "../../components/ui/FormField";
 import { usePageActions } from "../../app/AppShell";
+import { ListFilters } from "../../components/ui/ListFilters";
 import { PartDrawer } from "./PartDrawer";
 
 const blankPart: PartInput = { name: "", category: "", package: "", manufacturer: "", mpn: "", lcsc_code: "", quantity: 0, box_id: null, slot: null, note: "" };
@@ -14,6 +15,9 @@ const toInput = (part: Part): PartInput => ({ ...part, category: part.category ?
 export function InventoryPage({ api = desktopApi }: { api?: InventoryApi }): JSX.Element {
   const [parts, setParts] = useState<Part[]>([]);
   const [boxes, setBoxes] = useState<Box[]>([]);
+  const [view, setView] = useState<"all" | "empty" | "unassigned">("all");
+  const [loading, setLoading] = useState(true);
+  const requestId = useRef(0);
   const [search, setSearch] = useState("");
   const [form, setForm] = useState<PartInput>(blankPart);
   const [editing, setEditing] = useState<Part | null>(null);
@@ -24,20 +28,30 @@ export function InventoryPage({ api = desktopApi }: { api?: InventoryApi }): JSX
   const [adjustmentQuantity, setAdjustmentQuantity] = useState("1");
   const [adjustmentReason, setAdjustmentReason] = useState("采购入库");
   const [morePartId, setMorePartId] = useState<string | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (morePartId === null) return;
+    const dismiss = (event: PointerEvent) => { if (!menuRef.current?.contains(event.target as Node)) setMorePartId(null); };
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [morePartId]);
   const [error, setError] = useState("");
   const [loadFailed, setLoadFailed] = useState(false);
   const [quantityText, setQuantityText] = useState("0");
   const load = async () => {
+    const id = ++requestId.current;
+    setLoading(true);
     try {
       const [partResult, boxResult] = await Promise.all([api.listParts(search), api.listBoxes ? api.listBoxes() : Promise.resolve([])]);
+      if (id !== requestId.current) return;
       setParts(partResult.map(normalizePart));
       setBoxes(boxResult);
       setLoadFailed(false);
     } catch {
-      setLoadFailed(true);
-    }
+      if (id === requestId.current) setLoadFailed(true);
+    } finally { if (id === requestId.current) setLoading(false); }
   };
-  useEffect(() => { void load(); }, [search]);
+  useEffect(() => { void load(); return () => { ++requestId.current; }; }, [search, api]);
   const setField = (field: keyof PartInput, value: string | number | null) => setForm((current) => ({ ...current, [field]: value }));
   const beginCreate = () => { setEditing(null); setForm({ ...blankPart }); setQuantityText("0"); setError(""); setDrawerOpen(true); };
   const openCreate = () => {
@@ -100,24 +114,33 @@ export function InventoryPage({ api = desktopApi }: { api?: InventoryApi }): JSX
     } catch (cause) { setError(errorMessage(cause)); }
   }
   const columns = useMemo<DataColumn<Part>[]>(() => [
-    { id: "name", header: "名称", width: 190, cell: (part) => part.name },
-    { id: "spec", header: "规格", width: 220, cell: (part) => [part.category, part.package, part.mpn].filter(Boolean).join(" · ") || "—" },
+    { id: "name", header: "名称", width: 178, cell: (part) => <strong className="pn-item-name" title={part.name}>{part.name}</strong> },
+    { id: "spec", header: "规格", width: 180, cell: (part) => { const spec = [part.category, part.package, part.mpn].filter(Boolean).join(" · "); return <span title={spec}>{spec || "—"}</span>; } },
     { id: "lcsc", header: "LCSC ID", width: 110, cell: (part) => part.lcsc_code || "—" },
     { id: "box", header: "盒位", width: 150, cell: (part) => `${part.box_id === null ? "未分配" : (boxNames.get(part.box_id) || `盒子 #${part.box_id}`)}${part.slot ? ` / ${part.slot}` : ""}` },
-    { id: "quantity", header: "库存", width: 70, cell: (part) => part.quantity },
+    { id: "quantity", header: "库存", width: 70, cell: (part) => <span className="stock-number" data-empty={part.quantity === 0 || undefined}>{part.quantity}</span> },
     { id: "actions", header: "操作", width: 250, cell: (part) => <div className="inventory-actions">
       <button className="pn-button pn-button--ghost" type="button" onClick={() => openEdit(part)}>编辑资料</button>
       <button className="pn-button pn-button--secondary" type="button" onClick={() => { setAdjusting(part); setAdjustmentQuantity("1"); setAdjustmentMode("increase"); setAdjustmentReason("采购入库"); setMorePartId(null); }}>调整库存</button>
-      {api.deletePart && <div className="inventory-more"><button className="pn-button pn-button--ghost" type="button" aria-label={`${part.name}更多操作`} aria-expanded={morePartId === part.id} onClick={() => setMorePartId((current) => current === part.id ? null : part.id)}>更多 ⋮</button>{morePartId === part.id && <div className="inventory-more__menu" role="menu"><button type="button" role="menuitem" onClick={() => { setMorePartId(null); openEdit(part); }}>编辑资料</button><button type="button" role="menuitem" onClick={() => { setMorePartId(null); setAdjusting(part); }}>调整库存</button><button type="button" role="menuitem" className="inventory-more__danger" onClick={() => { setMorePartId(null); void remove(part); }}>删除器件</button></div>}</div>}
+      {api.deletePart && <div className="inventory-more" ref={morePartId === part.id ? menuRef : undefined} onBlur={e => { if (morePartId === part.id && !e.currentTarget.contains(e.relatedTarget)) setMorePartId(null); }} onKeyDown={e => { if (e.key === "Escape") { setMorePartId(null); e.currentTarget.querySelector("button")?.focus(); } }}><button className="pn-button pn-button--ghost" type="button" aria-label={`${part.name}更多操作`} aria-expanded={morePartId === part.id} onClick={() => setMorePartId((current) => current === part.id ? null : part.id)}>⋯</button>{morePartId === part.id && <div className="inventory-more__menu" role="menu"><button type="button" role="menuitem" className="inventory-more__danger" onClick={() => { setMorePartId(null); void remove(part); }}>删除器件</button></div>}</div>}
     </div> },
   ], [api.deletePart, boxNames, morePartId]);
-  const toolbarActions = useMemo(() => <><input className="pn-control" aria-label="搜索库存" placeholder="名称、MPN 或 LCSC" value={search} onChange={(event) => setSearch(event.target.value)} /><button className="pn-button pn-button--primary" type="button" onClick={openCreate}>新增器件</button></>, [search, drawerOpen]);
+  const toolbarActions = useMemo(() => <><input className="pn-control" aria-label="搜索库存" placeholder="搜索名称、MPN 或 LCSC" value={search} onChange={(event) => setSearch(event.target.value)} /><button className="pn-button pn-button--primary" type="button" onClick={openCreate}>新增器件</button></>, [search, drawerOpen]);
   const inShell = usePageActions(toolbarActions);
+  const zero = parts.filter(p => p.quantity === 0);
+  const unassigned = parts.filter(p => p.box_id == null || !p.slot);
+  const visible = view === "empty" ? zero : view === "unassigned" ? unassigned : parts;
+  const reset = () => { setSearch(""); setView("all"); };
   return <section className="inventory-page inventory-page--workspace" aria-label="库存管理">
     {!inShell && <div className="inventory-local-toolbar">{toolbarActions}</div>}
     {loadFailed && <div className="pn-inline-error inventory-load-error" role="alert">读取库存失败 <button className="pn-button pn-button--ghost" type="button" onClick={() => void load()}>重试</button></div>}
     {error && !drawerOpen && <p className="pn-inline-error" role="alert">{error}</p>}
-    <DataTable label="器件列表" rows={parts} columns={columns} rowKey={(part) => part.id} emptyText="暂无器件" />
+    <div className="pn-list-bar"><ListFilters label="库存视图" value={view} onChange={setView} options={[
+      { value: "all", label: "全部器件", count: parts.length },
+      { value: "empty", label: "零库存", count: zero.length },
+      { value: "unassigned", label: "未分配盒位", count: unassigned.length },
+    ]} />{(search || view !== "all") && <button className="pn-text-action" type="button" onClick={reset}>清除筛选</button>}</div>
+    <DataTable label="器件列表" rows={visible} columns={columns} rowKey={(part) => part.id} emptyText={loading ? "正在读取库存…" : loadFailed ? "库存暂不可用" : search || view !== "all" ? "没有符合条件的器件" : "暂无器件，点击「新增器件」开始入库。"} />
     <PartDrawer open={drawerOpen} editing={editing} form={form} boxes={boxes} quantityText={quantityText} error={error} onChange={setField} onQuantityChange={setQuantityText} onLookupLcsc={() => void lookupLcsc()} onSave={() => void save()} onRequestClose={closeDrawer} onRequestCloseReady={(request) => { drawerCloseRef.current = request; }} />
     <Dialog open={Boolean(adjusting)} title="调整库存" onRequestClose={() => setAdjusting(null)}>
       {adjusting && <form className="pn-dialog-form" onSubmit={(event) => { event.preventDefault(); void adjust(); }}>

@@ -14,6 +14,7 @@ const movementLabels: Record<string, { label: string; tone: StatusTone }> = {
 };
 
 export function MovementsPage({ api = desktopApi }: { api?: MovementsApi }) {
+  const [loading, setLoading] = useState(true);
   const [movements, setMovements] = useState<Movement[]>([]);
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -22,11 +23,11 @@ export function MovementsPage({ api = desktopApi }: { api?: MovementsApi }) {
 
   async function load() {
     try {
-      setError("");
+      setLoading(true); setError("");
       setMovements(await api.listMovements());
     } catch (cause) {
       setError(errorMessage(cause));
-    }
+    } finally { setLoading(false); }
   }
 
   useEffect(() => { void load(); }, [api]);
@@ -69,7 +70,7 @@ export function MovementsPage({ api = desktopApi }: { api?: MovementsApi }) {
     { id: "component", header: "器件", width: 160, cell: (movement) => movement.component ?? movement.part_name ?? movement.component_key ?? "—" },
     { id: "delta", header: "变化量", width: 100, cell: (movement) => {
       const status = movementLabels[movement.movement_type] ?? { label: movement.movement_type, tone: "neutral" as StatusTone };
-      return <span className="movement-delta"><StatusBadge tone={status.tone}>{status.label}</StatusBadge><span>{movement.delta}</span></span>;
+      return <span className="movement-delta"><StatusBadge tone={status.tone}>{status.label}</StatusBadge><strong className="ledger-change">{movement.delta > 0 ? "+" : ""}{movement.delta}</strong></span>;
     } },
     { id: "before", header: "变化前", width: 80, cell: (movement) => quantity(movement.before_quantity) },
     { id: "after", header: "变化后", width: 80, cell: (movement) => quantity(movement.after_quantity) },
@@ -81,6 +82,7 @@ export function MovementsPage({ api = desktopApi }: { api?: MovementsApi }) {
   return <section className="operations-page movements-page" aria-label="库存流水">
     {!inShell && <div className="operations-local-toolbar" role="toolbar" aria-label="库存流水工具栏">{toolbarActions}</div>}
     {error && <p className="pn-inline-error" role="alert">{error}</p>}
-    <DataTable label="库存流水列表" rows={filteredMovements} columns={columns} rowKey={(movement) => movement.id} emptyText="暂无流水" />
+    <div className="pn-list-bar"><span className="ledger-result" role="status">{loading ? "正在读取流水…" : error ? "流水记录" : filteredMovements.length + " 条记录"}</span>{(search || movementType !== "all") && <button type="button" className="pn-text-action" onClick={() => { setSearch(""); setMovementType("all"); }}>清除筛选</button>}</div>
+    <DataTable label="库存流水列表" rows={filteredMovements} columns={columns} rowKey={(movement) => movement.id} emptyText={loading ? "正在读取…" : error ? "流水暂不可用" : movements.length ? "没有符合条件的流水" : "暂无流水"} />
   </section>;
 }

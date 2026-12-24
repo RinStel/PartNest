@@ -39,10 +39,11 @@ export function SettingsPage({ api = desktopApi, pickFile = pickBackupFile }: { 
   }
 
   async function restore() {
-    const path = await pickFile();
-    if (!path) return;
+    if (busy) return;
     setBusy(true); setError(""); setNotice("");
     try {
+      const path = await pickFile();
+      if (!path) return;
       await api.restoreBackup(path);
       setNotice("已恢复备份，请重新打开需要刷新的页面");
     } catch (cause) {
@@ -53,15 +54,14 @@ export function SettingsPage({ api = desktopApi, pickFile = pickBackupFile }: { 
   return <section className="operations-page settings-page" aria-label="设置">
     <section className="settings-group" aria-labelledby="backup-title">
       <h2 id="backup-title">数据与备份</h2>
-      <button className="pn-button pn-button--primary" type="button" disabled={busy} onClick={() => void create()}>立即备份</button>
-      <button className="pn-button pn-button--secondary" type="button" disabled={busy} onClick={() => void restore()}>选择备份恢复</button>
-      <p className="settings-risk">恢复会覆盖当前数据。</p>
+      <div className="settings-row"><div><strong>创建备份</strong><p>保存当前数据库，可用于迁移或恢复。</p></div><button className="pn-button pn-button--primary" type="button" disabled={busy} onClick={() => void create()}>立即备份</button></div>
+      <div className="settings-row"><div><strong>从备份恢复</strong><p>选择数据库文件，恢复会覆盖当前数据。</p></div><button className="pn-button pn-button--secondary" type="button" disabled={busy} onClick={() => void restore()}>选择备份恢复</button></div>
     </section>
     <section className="settings-group" aria-labelledby="interface-title">
       <h2 id="interface-title">界面</h2>
       <p className="settings-value"><span>主题</span><StatusBadge tone="active">深色主题</StatusBadge></p>
     </section>
-    <section className="settings-group" aria-labelledby="reset-title">
+    <section className="settings-group settings-group--danger" aria-labelledby="reset-title">
       <h2 id="reset-title">重置数据</h2>
       <p className="settings-risk">清空库存、收纳盒、流水、BOM 记录与焊接进度，以及 LCSC 查询缓存。执行前自动备份，保留已有备份和 BOM 缓存文件。</p>
       <button className="pn-button pn-button--secondary" type="button" disabled={busy} onClick={() => void reset()}>重置数据</button>

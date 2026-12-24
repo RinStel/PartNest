@@ -61,7 +61,7 @@ export function BoxesPage({ api = desktopApi }: { api?: BoxesApi }): JSX.Element
       </aside>
       <div className="box-workspace" aria-label={selected ? `${selected.name}槽位` : "槽位"}>
         {selected ? <>
-          <div className="box-workspace__header"><h2 className="box-workspace__title">{selected.name}</h2><div className="inventory-actions"><button className="pn-button pn-button--secondary" type="button" onClick={openEdit}>编辑</button>{api.deleteBox && <button className="pn-button pn-button--ghost" type="button" onClick={() => void removeSelected()}>删除</button>}</div></div>
+          <div className="box-workspace__header"><div><h2 className="box-workspace__title">{selected.name}</h2><span className="box-occupancy">已占用 {selected.occupied_slots.length} / {selected.rows * selected.cols} 格</span></div><div className="inventory-actions"><button className="pn-button pn-button--secondary" type="button" onClick={openEdit}>编辑</button>{api.deleteBox && <button className="pn-button pn-button--ghost" type="button" onClick={() => void removeSelected()}>删除</button>}</div></div>
           <div className="box-grid" style={{ "--box-cols": selected.cols } as React.CSSProperties} aria-label={`${selected.name}盒位网格`}>
             {Array.from({ length: selected.rows * selected.cols }, (_, index) => { const slot = slotName(index, selected.cols); const part = partBySlot.get(slot); return <div key={slot} className={`box-slot${part ? " box-slot--occupied" : ""}`} aria-label={`${slot}${part ? ` 已占用 ${part.name} 数量 ${part.quantity}` : " 空闲"}`}><span>{slot}</span>{part && <><span className="box-slot__part">{part.name}</span><span className="box-slot__quantity">×{part.quantity}</span></>}</div>; })}
           </div>
