@@ -23,7 +23,7 @@
 .movement-delta .pn-status-badge { flex: 0 0 auto; }
 
 .ledger-change { font-variant-numeric: tabular-nums; }
-.ledger-result, .box-occupancy { color: var(--text-muted); font-size: 12px; }
+.ledger-result { color: var(--text-muted); font-size: 12px; }
 .settings-page { max-width: 48rem; gap: 1rem; }
 .settings-group {
   display: grid;

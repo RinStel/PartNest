@@ -15,8 +15,23 @@ describe("BoxesPage", () => {
     expect(screen.getByRole("complementary", { name: "收纳盒列表" })).toBeInTheDocument();
     expect(screen.getByLabelText("A0 已占用 10k 数量 8")).toBeInTheDocument();
     expect(screen.getByLabelText("A1 空闲")).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "抽屉盒盒位分布" })).toBeVisible();
+    expect(screen.getAllByRole("rowheader").map(row => row.textContent)).toEqual(["A", "B"]);
+    expect(screen.getAllByRole("columnheader").map(col => col.textContent)).toEqual(["0", "1", "2", "3"]);
+    expect(screen.getByText("2 行 × 4 列 · 共 8 格")).toBeVisible();
     expect(screen.getByLabelText("A0 已占用 10k 数量 8")).not.toHaveTextContent("已占用");
     expect(screen.getByLabelText("A1 空闲")).not.toHaveTextContent("空闲");
+  });
+
+  it("distinguishes reserved slots without details from empty slots when switching boxes", async () => {
+    const second = { id: 2, name: "芯片盒", rows: 1, cols: 2, occupied_slots: ["A1"] };
+    const api = { listBoxes: vi.fn().mockResolvedValue([box, second]), listParts: vi.fn().mockResolvedValue([part]), createBox: vi.fn(), resizeBox: vi.fn() };
+    render(<MemoryRouter><BoxesPage api={api} /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: /芯片盒/ }));
+    expect(screen.getByRole("button", { name: /芯片盒/ })).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("cell", { name: "A1 已占用，器件详情不可用" })).toHaveClass("box-slot--occupied");
+    expect(screen.getByRole("cell", { name: "A0 空闲" })).not.toHaveClass("box-slot--occupied");
+    expect(screen.queryByText("10k")).not.toBeInTheDocument();
   });
 
   it("opens a dialog for create and retains backend resize occupancy errors", async () => {

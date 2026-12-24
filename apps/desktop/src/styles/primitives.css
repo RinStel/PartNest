@@ -22,8 +22,8 @@
 .pn-control:focus-visible,
 .pn-overlay:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pn-button:disabled { cursor: not-allowed; opacity: 0.55; }
-.pn-button--primary { border-color: var(--accent); color: var(--accent-ink); font-weight: 600; background: var(--accent); }
-.pn-button--primary:hover:not(:disabled) { background: #a1e6cf; }
+.pn-button--primary { border-color: var(--accent-text); color: var(--accent-ink); font-weight: 600; background: var(--accent); }
+.pn-button--primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 80%, white); }
 .pn-button--secondary { border-color: var(--border); background: var(--bg-raised); }
 .pn-button--danger { border-color: var(--danger); color: #401a16; background: var(--danger); }
 .pn-button--danger:hover:not(:disabled) { background: #ed737d; }
@@ -78,7 +78,7 @@
 .pn-status-badge[data-tone="success"] { border-color: color-mix(in srgb, var(--success) 60%, var(--border)); color: var(--success); }
 .pn-status-badge[data-tone="warning"] { border-color: color-mix(in srgb, var(--warning) 60%, var(--border)); color: var(--warning); }
 .pn-status-badge[data-tone="danger"] { border-color: color-mix(in srgb, var(--danger) 60%, var(--border)); color: var(--danger); }
-.pn-status-badge[data-tone="active"] { border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); color: var(--accent); }
+.pn-status-badge[data-tone="active"] { border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); color: var(--accent-text); }
 
 .pn-overlay-backdrop {
   position: fixed;
@@ -122,7 +122,7 @@
 .pn-list-filters { display: flex; flex-wrap: wrap; gap: .25rem; }
 .pn-list-filters button, .pn-text-action { display: inline-flex; align-items: center; gap: .45rem; min-height: 30px; padding: .25rem .6rem; border-radius: var(--radius); color: var(--text-muted); font-size: 12px; }
 .pn-list-filters button:hover, .pn-text-action:hover { color: var(--text); background: var(--bg-raised); }
-.pn-list-filters button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.pn-list-filters button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
 .pn-list-filters button span { font-variant-numeric: tabular-nums; font-size: 11px; }
 .pn-shell :is(button, a, [tabindex="0"]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pn-overlay__header { position: sticky; top: 0; z-index: 1; background: var(--bg-panel); }

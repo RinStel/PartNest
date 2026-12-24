@@ -6,6 +6,7 @@ import "./styles/tokens.css";
 import "./styles/primitives.css";
 import "./styles/shell.css";
 import "./styles/inventory.css";
+import "./styles/boxes.css";
 import "./styles/welding.css";
 import "./styles/operations.css";
 
