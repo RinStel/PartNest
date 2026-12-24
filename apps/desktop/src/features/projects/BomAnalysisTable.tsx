@@ -1,4 +1,4 @@
-import type { BomAnalysisRow } from "./useProjectImport";
+import type { BomAnalysisRow } from "./bomAnalysis";
 import { DataTable, type DataColumn } from "../../components/ui/DataTable";
 import { StatusBadge, type StatusTone } from "../../components/ui/StatusBadge";
 
@@ -10,7 +10,7 @@ export function BomAnalysisTable({ rows, onConfirmMatch }: { rows: BomAnalysisRo
     { id: "component", header: "器件", width: 180, cell: (row) => <span title={row.name || row.value}>{row.name || row.value || "—"}</span> },
     { id: "package", header: "封装", width: 100, cell: (row) => row.package || "—" },
     { id: "required", header: "BOM 数量", width: 90, cell: (row) => row.required },
-    { id: "stock", header: "库存", width: 80, cell: (row) => row.stock },
+    { id: "stock", header: "可用库存", width: 80, cell: (row) => row.stock },
     { id: "shortage", header: "缺料", width: 80, cell: (row) => <StatusBadge tone={row.shortage > 0 ? "danger" : "success"}>{row.shortage}</StatusBadge> },
     { id: "match", header: "匹配状态", width: 220, cell: (row) => <div className="bom-match-cell">
       <StatusBadge tone={statusTone[row.status]}>{statusLabel[row.status]}</StatusBadge>

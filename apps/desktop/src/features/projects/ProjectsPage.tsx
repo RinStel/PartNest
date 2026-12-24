@@ -42,7 +42,7 @@ export function ProjectsPage({ api, pickFile, navigate }: { api?: ProjectImportA
   const refreshList = useCallback(async () => {
     try { setProjects(await listProjects()); } catch { /* keep the previous list visible */ }
   }, [listProjects]);
-  useEffect(() => { void refreshList(); }, [refreshList, state.project, state.status]);
+  useEffect(() => { void refreshList(); }, [refreshList, state.project]);
   useEffect(() => {
     if (!menu) return;
     const onPointerDown = (event: MouseEvent) => { if (!menuRef.current?.contains(event.target as Node)) setMenu(null); };
@@ -96,7 +96,7 @@ export function ProjectsPage({ api, pickFile, navigate }: { api?: ProjectImportA
   const toolbarActions = useMemo(() => <>
     {loadedName && <span className="project-toolbar__name" title={loadedName}>{loadedName}</span>}
     {!loadedName && fileName && <span className="project-toolbar__name" title={state.path}>{fileName}</span>}
-    <button className="pn-button pn-button--primary" type="button" onClick={() => setImporting({})}>导入项目</button>
+    <button className="pn-button pn-button--primary" type="button" disabled={state.status === "loading" || state.status === "needsMapping"} onClick={() => setImporting({})}>导入项目</button>
     {state.status === "loading" && <StatusBadge tone="active">处理中</StatusBadge>}
     {state.project && <StatusBadge tone="success">已导入</StatusBadge>}
   </>, [fileName, loadedName, state.path, state.project, state.status]);
@@ -111,8 +111,9 @@ export function ProjectsPage({ api, pickFile, navigate }: { api?: ProjectImportA
           key={project.id}
           className="project-list__item"
           type="button"
+          disabled={state.status === "loading" || state.status === "needsMapping"}
           onClick={() => void state.loadProject(project)}
-          onContextMenu={(event) => { event.preventDefault(); setMenu({ project, x: event.clientX, y: event.clientY }); }}
+          onContextMenu={(event) => { event.preventDefault(); if (state.status !== "loading" && state.status !== "needsMapping") setMenu({ project, x: event.clientX, y: event.clientY }); }}
           data-active={project.active || undefined}
           data-current={state.project?.id === project.id || undefined}
         >
@@ -131,14 +132,14 @@ export function ProjectsPage({ api, pickFile, navigate }: { api?: ProjectImportA
       <span data-state={state.bom ? "complete" : "pending"}><b>3</b>缺料分析</span>
       <span data-state={state.project ? "complete" : "pending"}><b>4</b>存为项目</span>
     </nav>}
-    {state.error && <div className="bom-error" role="alert"><span>{state.error}</span>{state.path && state.status === "error" && <button className="pn-button pn-button--ghost" type="button" onClick={() => void state.inspect(state.path)}>重新解析</button>}</div>}
+    {state.error && <div className="bom-error" role="alert"><span>{state.error}</span>{state.path && state.status === "error" && <button className="pn-button pn-button--ghost" type="button" onClick={() => void state.retryImport()}>重新导入</button>}</div>}
     {state.status === "needsMapping" && <FieldMappingDialog headers={state.headers} mapping={state.mapping} onChange={state.setMapping} onConfirm={() => void state.submitMapping()} onCancel={state.cancelMapping} />}
     {state.bom && <>
       {state.project && <header className="project-header">
         <div><p className="project-header__eyebrow">项目</p><h2>{loadedName}</h2></div>
         <div className="project-header__actions">
-          <button className="pn-button pn-button--primary" type="button" disabled={busy} onClick={openLoadedProject}>{loaded?.active ? "继续焊接" : "打开焊接工作台"}</button>
-          {loaded && missingSource(loaded) && <button className="pn-button pn-button--secondary" type="button" onClick={() => setImporting({ project: { id: loaded.id, name: loaded.name }, source: missingSource(loaded)! })}>补充导入</button>}
+          <button className="pn-button pn-button--primary" type="button" disabled={busy || state.status === "loading" || state.status === "needsMapping"} onClick={openLoadedProject}>{loaded?.active ? "继续焊接" : "打开焊接工作台"}</button>
+          {loaded && missingSource(loaded) && <button className="pn-button pn-button--secondary" type="button" disabled={state.status === "loading" || state.status === "needsMapping"} onClick={() => setImporting({ project: { id: loaded.id, name: loaded.name }, source: missingSource(loaded)! })}>补充导入</button>}
           <button className="pn-button pn-button--ghost" type="button" onClick={() => setRenaming(state.project!)}>重命名</button>
         </div>
       </header>}
