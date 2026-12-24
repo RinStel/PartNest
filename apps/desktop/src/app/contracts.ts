@@ -91,6 +91,12 @@ export type ConfirmTakeInput = {
   part_id: string;
   expected_part_version: number;
 };
+export type LossResult = {
+  movement_id: string;
+  part_id: string;
+  part_version: number;
+  loss_quantity: number;
+};
 export type TakeResult = {
   session_id: string;
   component_key: string;

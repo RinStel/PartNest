@@ -10,7 +10,7 @@ import { useBomBridge } from "./useBomBridge";
 import { useResizableColumns } from "./useResizableColumns";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 
-export type WeldingApi = Pick<DesktopApi, "restoreActiveWeldingSession" | "resolveBomSelection" | "listParts" | "confirmTake" | "getWeldingProgress">
+export type WeldingApi = Pick<DesktopApi, "restoreActiveWeldingSession" | "resolveBomSelection" | "listParts" | "confirmTake" | "recordWeldingLoss" | "getWeldingProgress">
   & Partial<Pick<DesktopApi, "listProjects" | "openProjectWelding" | "endWeldingSession">>;
 
 /** 板面页签的顺序，同时是键盘导航的环形顺序。 */
@@ -195,8 +195,8 @@ export function WeldingPage({ api = desktopApi, navigate }: { api?: WeldingApi; 
   const onFrameSelect = useCallback((names: string[]) => selectDesignators(names, "frame"), [selectDesignators]);
   useBomBridge({ frameRef, session: canvasSrc ? session : null, onSelect: onFrameSelect, onDismiss: dismissCard });
 
-  async function confirm(quantity: number) {
-    if (!session || !selection || !selectedGroup || !selectedPart || side === "all" || !pendingDesignators.length ||
+  async function confirm(quantity: number, loss = false) {
+    if (!session || !selection || !selectedGroup || !selectedPart || side === "all" || !selectedDesignators.length || (!loss && !pendingDesignators.length) ||
       busy || !Number.isSafeInteger(quantity) || quantity <= 0 || quantity > selectedPart.quantity) return;
     const request = selectionRequest.current;
     setBusy(true); setError(""); setNotice("");
@@ -211,14 +211,14 @@ export function WeldingPage({ api = desktopApi, navigate }: { api?: WeldingApi; 
       expected_part_version: selectedPart.version,
     };
     try {
-      const result = await api.confirmTake(input);
+      const result = await (loss ? api.recordWeldingLoss(input) : api.confirmTake(input));
       const [listed, updatedProgress] = await Promise.all([api.listParts(), api.getWeldingProgress(session.session_id)]);
       setParts(listed.map((item) => {
         const normalized = normalizePart(item);
         return normalized.id === result.part_id ? { ...normalized, version: Math.max(normalized.version, result.part_version) } : normalized;
       }));
       setProgress(updatedProgress);
-      if (request === selectionRequest.current) setNotice("已确认取用");
+      if (request === selectionRequest.current) setNotice(loss ? "损耗已扣除，焊接进度不变" : "已确认取用");
     } catch (cause) {
       if (request === selectionRequest.current) setError(errorMessage(cause));
     } finally { setBusy(false); }
@@ -290,7 +290,7 @@ export function WeldingPage({ api = desktopApi, navigate }: { api?: WeldingApi; 
     </section>
     <TakePanel key={JSON.stringify([selectedGroup.component_key, side, selectedDesignators])}
       group={selectedGroup} matchLabel={matchLabel} side={side} designators={selectedDesignators} pendingDesignators={pendingDesignators}
-      part={selectedPart} parts={selectableParts} progress={progress} onPartChange={setSelectedPartId} onConfirm={confirm} error={error} busy={busy} />
+      part={selectedPart} parts={selectableParts} progress={progress} onPartChange={setSelectedPartId} onConfirm={confirm} onLoss={(quantity) => confirm(quantity, true)} error={error} busy={busy} />
     {notice && <div className="welding-feedback welding-feedback--success"><span role="status">{notice}</span>{navigate && <button type="button" className="pn-button pn-button--ghost" onClick={() => navigate("/movements")}>查看库存流水</button>}</div>}
   </> : null;
 

@@ -6,7 +6,7 @@ use crate::{
 use std::sync::Mutex;
 use tauri::State;
 
-pub use welding_repository::{ConfirmTakeInput, TakeResult, WeldingProgress};
+pub use welding_repository::{ConfirmTakeInput, LossResult, TakeResult, WeldingProgress};
 
 pub fn confirm_take_service(
     db: &Database,
@@ -31,6 +31,17 @@ pub fn confirm_take_authorized_service(
         .map_err(|error| CommandError::Validation(error.user_message()))?;
     input.bom_quantity = bom_quantity;
     confirm_take_service(db, input)
+}
+
+pub fn record_welding_loss_authorized_service(
+    db: &Database,
+    runtime: &InteractiveBomRuntime,
+    mut input: ConfirmTakeInput,
+) -> Result<LossResult, CommandError> {
+    input.bom_quantity = runtime
+        .validate_welding_selection(db, &input.session_id, &input.component_key, &input.side, &input.designators)
+        .map_err(|error| CommandError::Validation(error.user_message()))?;
+    welding_repository::record_welding_loss(db, input)
 }
 
 pub fn reverse_take_service(db: &Database, movement_id: &str) -> Result<TakeResult, CommandError> {
@@ -75,6 +86,17 @@ pub fn confirm_take(
     let database = database.lock().map_err(super::lock_error)?;
     let runtime = runtime.lock().map_err(super::lock_error)?;
     confirm_take_authorized_service(&database, &runtime, input)
+}
+
+#[tauri::command(rename = "record_welding_loss")]
+pub fn record_welding_loss(
+    input: ConfirmTakeInput,
+    database: State<'_, Mutex<Database>>,
+    runtime: State<'_, Mutex<InteractiveBomRuntime>>,
+) -> Result<LossResult, CommandError> {
+    let database = database.lock().map_err(super::lock_error)?;
+    let runtime = runtime.lock().map_err(super::lock_error)?;
+    record_welding_loss_authorized_service(&database, &runtime, input)
 }
 
 #[tauri::command(rename = "reverse_take")]

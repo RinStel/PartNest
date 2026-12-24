@@ -238,3 +238,5 @@
   .welding-workspace[data-layout="interactive"] { grid-template-rows: auto auto minmax(32rem, 70vh) auto; }
   .stock-float { max-height: 58%; }
 }
+
+.take-panel__loss-hint { color: var(--text-muted); font-size: 11px; }

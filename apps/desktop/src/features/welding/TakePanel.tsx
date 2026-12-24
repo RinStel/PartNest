@@ -13,6 +13,7 @@ export function TakePanel({
   progress,
   onPartChange,
   onConfirm,
+  onLoss,
   error,
   busy,
 }: {
@@ -27,6 +28,7 @@ export function TakePanel({
   progress: WeldingProgress[];
   onPartChange: (partId: string) => void;
   onConfirm: (quantity: number) => Promise<void>;
+  onLoss: (quantity: number) => Promise<void>;
   error: string;
   busy: boolean;
 }) {
@@ -39,6 +41,7 @@ export function TakePanel({
   }, [takeableQuantity, group.component_key, side]);
 
   const overStock = !!part && Number(quantity) > part.quantity;
+  const invalidQuantity = busy || overStock || !part || !Number.isSafeInteger(Number(quantity)) || Number(quantity) <= 0;
   const confirmedOnSide = progress.find((item) => item.component_key === group.component_key && item.side === side)?.confirmed_designators ?? [];
 
   const status = (value: BomSide) => progress.find((item) => item.component_key === group.component_key && item.side === value)?.status ?? "pending";
@@ -70,7 +73,9 @@ export function TakePanel({
       </div>
       {(error || overStock) && <p className="welding-feedback welding-feedback--error" role="alert">{error || `库存不足，当前可用 ${part!.quantity} 个`}</p>}
       {!pendingDesignators.length && <p className="welding-feedback" role="status">所选位号在当前板面均已取用</p>}
-      <button className="pn-button pn-button--primary" type="button" disabled={busy || overStock || !part || !pendingDesignators.length || !Number.isInteger(Number(quantity)) || Number(quantity) <= 0} onClick={() => void onConfirm(Number(quantity))}>确认取用（−{quantity || 0}）</button>
+      <button className="pn-button pn-button--primary" type="button" disabled={invalidQuantity || !pendingDesignators.length} onClick={() => void onConfirm(Number(quantity))}>确认取用（−{quantity || 0}）</button>
+      <button className="pn-button pn-button--secondary" type="button" disabled={invalidQuantity} onClick={() => void onLoss(Number(quantity))}>确认损耗（−{quantity || 0}）</button>
+      <small className="take-panel__loss-hint">损耗仅扣库存，不计入焊接进度。</small>
     </>}
   </section>;
 }

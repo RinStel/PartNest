@@ -1,5 +1,5 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
-import type { Box, PartInput, Part, PartDto, LcscPartInfo, CachedBomSession, ImportedProject, ProjectSummary, ResolvedBomSelection, ConfirmTakeInput, TakeResult, WeldingProgress, Movement, FieldMapping, ImportPreview, ImportPreviewWire } from "./contracts";
+import type { Box, PartInput, Part, PartDto, LcscPartInfo, CachedBomSession, ImportedProject, ProjectSummary, ResolvedBomSelection, ConfirmTakeInput, LossResult, TakeResult, WeldingProgress, Movement, FieldMapping, ImportPreview, ImportPreviewWire } from "./contracts";
 export type * from "./contracts";
 
 function previewFromWire(value: ImportPreviewWire): ImportPreview {
@@ -60,6 +60,7 @@ export type DesktopApi = {
   /** Resolve a selection reported by the BOM frame using the bridge contract. */
   resolveBomSelection: (token: string, designators: string[]) => Promise<ResolvedBomSelection>;
   confirmTake: (input: ConfirmTakeInput) => Promise<TakeResult>;
+  recordWeldingLoss: (input: ConfirmTakeInput) => Promise<LossResult>;
   reverseTake: (movementId: string) => Promise<TakeResult>;
   /** Leave the current welding session; already taken stock stays deducted. */
   endWeldingSession: (sessionId: string) => Promise<void>;
@@ -95,6 +96,7 @@ export const desktopApi: DesktopApi = {
   // 把原始桥接消息原样交给 Rust 校验契约，不在 webview 层重新实现一套规则。
   resolveBomSelection: (token, designators) => invoke("resolve_bom_selection", { message: { type: "partnest:bom-selection", token, designators } }),
   confirmTake: (input) => invoke("confirm_take", { input }),
+  recordWeldingLoss: (input) => invoke("record_welding_loss", { input }),
   reverseTake: (movementId) => invoke("reverse_take", { movementId }),
   endWeldingSession: (sessionId) => invoke("end_welding_session", { sessionId }),
   getWeldingProgress: (sessionId) => invoke("get_welding_progress", { sessionId }),

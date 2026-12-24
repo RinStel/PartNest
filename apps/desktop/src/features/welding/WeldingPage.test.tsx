@@ -38,6 +38,7 @@ function makeApi(overrides: Partial<WeldingApi> = {}): WeldingApi {
     restoreActiveWeldingSession: vi.fn().mockResolvedValue(session),
     resolveBomSelection: vi.fn().mockResolvedValue({ session_id: "session-1", component_key: "C1", side: "top", designators: ["R1", "R2"] }),
     listParts: vi.fn().mockResolvedValue([part()]),
+    recordWeldingLoss: vi.fn().mockResolvedValue({ movement_id: "loss-1", part_id: "part-1", part_version: 2, loss_quantity: 1 }),
     confirmTake: vi.fn().mockResolvedValue({ movement_id: "move-1", session_id: "session-1", component_key: "C1", side: "top", part_id: "part-1", take_quantity: 2, required_quantity: 2, consumed_quantity: 2, taken_quantity: 2, status: "taken", part_version: 2 }),
     getWeldingProgress: vi.fn().mockResolvedValue([]),
     ...overrides,
@@ -336,6 +337,24 @@ describe("WeldingPage", () => {
     await waitFor(() => expect(api.confirmTake).toHaveBeenCalledWith(expect.objectContaining({ take_quantity: 4, bom_quantity: 2, side: "top", expected_part_version: 1 })));
   });
 
+  it("records explicitly confirmed damage separately and allows it after assembly", async () => {
+    const api = makeApi({
+      listParts: vi.fn().mockResolvedValueOnce([part()]).mockResolvedValueOnce([part({ quantity: 7, version: 2 })]),
+      getWeldingProgress: vi.fn().mockResolvedValue([{ session_id: "session-1", component_key: "C1", side: "top", part_id: "part-1", required_quantity: 2, consumed_quantity: 2, taken_quantity: 2, confirmed_designators: ["R1", "R2"], status: "taken" }]),
+    });
+    render(<WeldingPage api={api} />);
+    await screen.findByTitle("交互式 BOM");
+    selectInBom(["R1", "R2"]);
+    await screen.findByText("所选位号在当前板面均已取用");
+    expect(api.recordWeldingLoss).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("取用数量"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "确认损耗（−1）" }));
+    expect(await screen.findByText("损耗已扣除，焊接进度不变")).toBeVisible();
+    expect(api.recordWeldingLoss).toHaveBeenCalledWith(expect.objectContaining({ take_quantity: 1, part_id: "part-1", expected_part_version: 1 }));
+    expect(api.confirmTake).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /确认取用/ })).toBeDisabled();
+  });
+
   it("groups the selected part, stock and confirmation into a compact take card", async () => {
     const api = makeApi();
     render(<WeldingPage api={api} />);
@@ -371,6 +390,8 @@ describe("WeldingPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "确认取用（−99）" }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("库存不足"));
     expect(input).toHaveValue(99);
+    expect(screen.getByRole("button", { name: /确认损耗/ })).toBeDisabled();
+    expect(api.recordWeldingLoss).not.toHaveBeenCalled();
     expect(api.confirmTake).not.toHaveBeenCalled();
   });
 
@@ -537,6 +558,8 @@ describe("WeldingPage", () => {
     expect(await screen.findByLabelText("选择器件")).toHaveValue("");
     expect(screen.getByRole("button", { name: /确认取用/ })).toBeDisabled();
     expect(api.confirmTake).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /确认损耗/ })).toBeDisabled();
+    expect(api.recordWeldingLoss).not.toHaveBeenCalled();
   });
 
   it("drops the BOM selection when switching to the other board side", async () => {

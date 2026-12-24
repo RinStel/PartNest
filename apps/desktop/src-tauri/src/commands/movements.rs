@@ -152,7 +152,14 @@ pub fn list_movements_service(db: &Database) -> Result<Vec<MovementView>, Comman
                 .or_else(|| movement.component_key.clone()),
             part_name: movement.part_name,
             component_key: movement.component_key,
-            movement_type: movement.movement_type,
+            movement_type: if movement.movement_type == "adjust"
+                && movement.reason == crate::db::welding_repository::WELDING_LOSS_REASON
+                && movement.session_id.is_some()
+            {
+                "loss".into()
+            } else {
+                movement.movement_type
+            },
             delta: movement.quantity,
             quantity: movement.quantity,
             before_quantity,

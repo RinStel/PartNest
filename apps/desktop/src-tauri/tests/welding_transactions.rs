@@ -5,7 +5,7 @@ use partnest_desktop_lib::commands::movements::list_movements_service;
 use partnest_desktop_lib::commands::parts::{create_part_service, delete_part_service, PartInput};
 use partnest_desktop_lib::commands::welding::{
     confirm_take_authorized_service, confirm_take_service, end_welding_session_service,
-    get_welding_progress_service, reverse_take_service, ConfirmTakeInput,
+    get_welding_progress_service, record_welding_loss_authorized_service, reverse_take_service, ConfirmTakeInput,
 };
 use partnest_desktop_lib::commands::CommandError;
 use partnest_desktop_lib::db::{new_id, Database, Migration};
@@ -407,6 +407,7 @@ fn authorized_command_accepts_designator_subsets_and_uses_authoritative_quantity
         valid.designators = designators;
         valid.expected_part_version = 2;
         assert!(confirm_take_authorized_service(&db, &runtime, valid.clone()).is_err());
+        assert!(record_welding_loss_authorized_service(&db, &runtime, valid.clone()).is_err());
     }
     db.connection()
         .execute(
@@ -415,6 +416,7 @@ fn authorized_command_accepts_designator_subsets_and_uses_authoritative_quantity
         )
         .unwrap();
     valid.designators = vec!["R1".into(), "R2".into()];
+    assert!(record_welding_loss_authorized_service(&db, &runtime, valid.clone()).is_err());
     assert!(confirm_take_authorized_service(&db, &runtime, valid).is_err());
     assert_eq!(
         db.connection()
@@ -678,4 +680,54 @@ fn leaving_a_session_keeps_taken_stock_deducted_and_still_allows_corrections() {
     assert_eq!(stock_of(&db, &part_id), 10);
 
     assert!(end_welding_session_service(&db, &session_id).is_err());
+}
+
+
+#[test]
+fn welding_losses_are_audited_without_marking_placements_and_normal_undo_excludes_losses() {
+    use partnest_desktop_lib::db::welding_repository::record_welding_loss;
+    let (db, session_id, part_id) = fixture();
+    let input = take(&session_id, &part_id, BomSide::Top, 2);
+    let loss = record_welding_loss(&db, input.clone()).unwrap();
+    assert_eq!(loss.loss_quantity, 2);
+    assert_eq!(loss.part_version, 2);
+    assert!(partnest_desktop_lib::db::welding_repository::get_welding_progress(&db, &session_id).unwrap().is_empty());
+    let movement = list_movements_service(&db).unwrap().into_iter().find(|m| m.id == loss.movement_id).unwrap();
+    assert_eq!(movement.movement_type, "loss");
+    assert_eq!(movement.before_quantity, Some(10));
+    assert_eq!(movement.after_quantity, Some(8));
+    assert!(!movement.reversible);
+    assert!(matches!(record_welding_loss(&db, input.clone()), Err(CommandError::Conflict)));
+    let mut oversized = input.clone();
+    oversized.expected_part_version = loss.part_version;
+    oversized.take_quantity = 9;
+    assert!(record_welding_loss(&db, oversized).is_err());
+    let mut zero = input.clone();
+    zero.expected_part_version = loss.part_version;
+    zero.take_quantity = 0;
+    assert!(record_welding_loss(&db, zero).is_err());
+    let mut normal = input.clone();
+    normal.expected_part_version = loss.part_version;
+    normal.take_quantity = 1;
+    let taken = confirm_take_service(&db, normal).unwrap();
+    assert_eq!(taken.consumed_quantity, 1);
+    let undone = reverse_take_service(&db, &taken.movement_id).unwrap();
+    assert_eq!(undone.consumed_quantity, 0);
+    let stock: i64 = db.connection().query_row("SELECT quantity FROM parts WHERE id=?1", [&part_id], |r| r.get(0)).unwrap();
+    assert_eq!(stock, 8, "normal undo cannot restore the independent losses");
+}
+
+
+#[test]
+fn failing_loss_audit_rolls_back_stock_and_version() {
+    use partnest_desktop_lib::db::welding_repository::record_welding_loss;
+    let (db, session_id, part_id) = fixture();
+    db.connection().execute_batch(
+        "CREATE TRIGGER fail_loss BEFORE INSERT ON inventory_movements WHEN NEW.movement_type='adjust' BEGIN SELECT RAISE(ABORT, 'injected audit failure'); END;"
+    ).unwrap();
+    let before = stock_of(&db, &part_id);
+    assert!(record_welding_loss(&db, take(&session_id, &part_id, BomSide::Top, 1)).is_err());
+    assert_eq!(stock_of(&db, &part_id), before);
+    let version: i64 = db.connection().query_row("SELECT version FROM parts WHERE id=?1", [&part_id], |r| r.get(0)).unwrap();
+    assert_eq!(version, 1);
 }

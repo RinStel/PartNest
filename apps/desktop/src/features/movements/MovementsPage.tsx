@@ -10,6 +10,7 @@ const quantity = (value: number | null) => value === null ? "—" : String(value
 const movementLabels: Record<string, { label: string; tone: StatusTone }> = {
   consume: { label: "取用", tone: "active" },
   adjust: { label: "调整", tone: "neutral" },
+  loss: { label: "损耗", tone: "warning" },
   reversal: { label: "撤销", tone: "success" },
 };
 
@@ -60,6 +61,7 @@ export function MovementsPage({ api = desktopApi }: { api?: MovementsApi }) {
       <option value="all">全部类型</option>
       <option value="consume">取用</option>
       <option value="adjust">调整</option>
+      <option value="loss">损耗</option>
       <option value="reversal">撤销</option>
     </select>
   </>, [movementType, search]);

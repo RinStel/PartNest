@@ -329,6 +329,53 @@ pub fn confirm_take(db: &Database, input: ConfirmTakeInput) -> Result<TakeResult
     ))
 }
 
+/// Record lost/damaged parts separately from the actual assembly. Reuse an
+/// audited stock adjustment, keeping project context without a schema change.
+pub const WELDING_LOSS_REASON: &str = "焊接损耗";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LossResult {
+    pub movement_id: String,
+    pub part_id: String,
+    pub part_version: i64,
+    pub loss_quantity: i64,
+}
+
+pub fn record_welding_loss(db: &Database, input: ConfirmTakeInput) -> Result<LossResult, CommandError> {
+    validate_input(&input)?;
+    let tx = db.transaction()?;
+    session_active(&tx, &input.session_id)?;
+    let (quantity, version): (i64, i64) = tx
+        .query_row(
+            "SELECT quantity, version FROM parts WHERE id = ?1 AND deleted_at IS NULL",
+            [&input.part_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?
+        .ok_or_else(|| CommandError::NotFound("器件不存在".into()))?;
+    if version != input.expected_part_version {
+        return Err(CommandError::Conflict);
+    }
+    let remaining = quantity.checked_sub(input.take_quantity)
+        .filter(|value| *value >= 0)
+        .ok_or_else(|| CommandError::Validation("库存不足".into()))?;
+    let next_version = version.checked_add(1)
+        .ok_or_else(|| CommandError::Validation("器件版本超出范围".into()))?;
+    let sequence = next_movement_sequence(&tx)?;
+    let movement_id = new_id();
+    // Like normal welding takes, keep the original physical box assignment.
+    tx.execute(
+        "UPDATE parts SET quantity = ?1, version = ?2, updated_at = ?3 WHERE id = ?4 AND version = ?5 AND deleted_at IS NULL",
+        params![remaining, next_version, utc_now(), input.part_id, version],
+    )?;
+    tx.execute(
+        "INSERT INTO inventory_movements (id, part_id, session_id, movement_type, quantity, reason, component_key, side, before_quantity, after_quantity, movement_sequence) VALUES (?1, ?2, ?3, 'adjust', ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![movement_id, input.part_id, input.session_id, -input.take_quantity, WELDING_LOSS_REASON, input.component_key, side_text(&input.side), quantity, remaining, sequence],
+    )?;
+    tx.commit()?;
+    Ok(LossResult { movement_id, part_id: input.part_id, part_version: next_version, loss_quantity: input.take_quantity })
+}
+
 /// Restores a consume movement exactly once and recomputes its side.
 pub fn reverse_take(db: &Database, movement_id: &str) -> Result<TakeResult, CommandError> {
     if movement_id.trim().is_empty() {
@@ -408,7 +455,7 @@ pub fn reverse_take(db: &Database, movement_id: &str) -> Result<TakeResult, Comm
         .optional()?
         .ok_or_else(|| CommandError::NotFound("焊接进度不存在".into()))?;
     let net: i64 = tx.query_row(
-        "SELECT COALESCE(-SUM(quantity), 0) FROM inventory_movements WHERE session_id = ?1 AND component_key = ?2 AND side = ?3",
+        "SELECT COALESCE(-SUM(quantity), 0) FROM inventory_movements WHERE session_id = ?1 AND component_key = ?2 AND side = ?3 AND movement_type IN ('consume', 'reverse')",
         params![session_id, component_key, side], |row| row.get(0))?;
     let consumed = net.max(0);
     // Releasing the take must also release its designators, otherwise the

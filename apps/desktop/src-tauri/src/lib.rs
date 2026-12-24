@@ -53,6 +53,7 @@ pub fn run() {
             commands::settings::restore_backup,
             commands::settings::reset_data,
             commands::welding::confirm_take,
+            commands::welding::record_welding_loss,
             commands::welding::end_welding_session,
             commands::welding::reverse_take,
             commands::welding::get_welding_progress,
