@@ -27,7 +27,7 @@ it("filters inventory without querying again and can return to the complete list
 
 it("narrows BOM analysis to actionable shortages or unconfirmed matches", () => {
   type Row = ComponentProps<typeof BomAnalysisTable>["rows"][number];
-  const row: Row = { componentKey: "", name: "", status: "none", value: "", package: "", required: 1, stock: 1, shortage: 0, match: { kind: "none" } };
+  const row: Row = { confirmed: false, componentKey: "", name: "", status: "none", value: "", package: "", required: 1, stock: 1, shortage: 0, match: { kind: "none" } };
   render(<BomAnalysisTable onConfirmMatch={vi.fn()} rows={[
     { ...row, componentKey: "a", name: "covered", status: "exact" },
     { ...row, componentKey: "b", name: "missing", status: "exact", shortage: 1 },
