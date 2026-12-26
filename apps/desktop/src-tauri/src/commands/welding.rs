@@ -39,7 +39,13 @@ pub fn record_welding_loss_authorized_service(
     mut input: ConfirmTakeInput,
 ) -> Result<LossResult, CommandError> {
     input.bom_quantity = runtime
-        .validate_welding_selection(db, &input.session_id, &input.component_key, &input.side, &input.designators)
+        .validate_welding_selection(
+            db,
+            &input.session_id,
+            &input.component_key,
+            &input.side,
+            &input.designators,
+        )
         .map_err(|error| CommandError::Validation(error.user_message()))?;
     welding_repository::record_welding_loss(db, input)
 }

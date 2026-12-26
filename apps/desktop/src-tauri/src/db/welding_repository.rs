@@ -341,7 +341,10 @@ pub struct LossResult {
     pub loss_quantity: i64,
 }
 
-pub fn record_welding_loss(db: &Database, input: ConfirmTakeInput) -> Result<LossResult, CommandError> {
+pub fn record_welding_loss(
+    db: &Database,
+    input: ConfirmTakeInput,
+) -> Result<LossResult, CommandError> {
     validate_input(&input)?;
     let tx = db.transaction()?;
     session_active(&tx, &input.session_id)?;
@@ -356,10 +359,12 @@ pub fn record_welding_loss(db: &Database, input: ConfirmTakeInput) -> Result<Los
     if version != input.expected_part_version {
         return Err(CommandError::Conflict);
     }
-    let remaining = quantity.checked_sub(input.take_quantity)
+    let remaining = quantity
+        .checked_sub(input.take_quantity)
         .filter(|value| *value >= 0)
         .ok_or_else(|| CommandError::Validation("库存不足".into()))?;
-    let next_version = version.checked_add(1)
+    let next_version = version
+        .checked_add(1)
         .ok_or_else(|| CommandError::Validation("器件版本超出范围".into()))?;
     let sequence = next_movement_sequence(&tx)?;
     let movement_id = new_id();
@@ -373,7 +378,12 @@ pub fn record_welding_loss(db: &Database, input: ConfirmTakeInput) -> Result<Los
         params![movement_id, input.part_id, input.session_id, -input.take_quantity, WELDING_LOSS_REASON, input.component_key, side_text(&input.side), quantity, remaining, sequence],
     )?;
     tx.commit()?;
-    Ok(LossResult { movement_id, part_id: input.part_id, part_version: next_version, loss_quantity: input.take_quantity })
+    Ok(LossResult {
+        movement_id,
+        part_id: input.part_id,
+        part_version: next_version,
+        loss_quantity: input.take_quantity,
+    })
 }
 
 /// Restores a consume movement exactly once and recomputes its side.

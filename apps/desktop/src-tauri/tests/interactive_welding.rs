@@ -138,7 +138,10 @@ fn caches_atomic_copy_with_hash_name_and_bridge_marker() {
     assert!(cached_path(&session).is_file());
     let cached = fs::read_to_string(cached_path(&session)).unwrap();
     let prefix = include_str!("../resources/bom-security-prefix.html");
-    assert!(cached.starts_with(prefix), "offline policy precedes all imported markup");
+    assert!(
+        cached.starts_with(prefix),
+        "offline policy precedes all imported markup"
+    );
     assert!(cached[prefix.len()..].starts_with(&fs::read_to_string(&source).unwrap()));
     assert!(prefix.contains("connect-src data: blob:"));
     assert!(prefix.contains("frame-src 'none'"));
